@@ -1,5 +1,5 @@
 import { onValue, ref, set } from 'firebase/database';
-import { ReactNode, createContext, useContext, useEffect, useState } from 'react';
+import React, { ReactNode, createContext, useContext, useEffect, useState } from 'react';
 import { auth, database } from '../services/connectionFirebase';
 
 // Definição do Item do Carrinho
@@ -94,7 +94,8 @@ export const CartProvider = ({ children }: { children: ReactNode }) => {
     }
 
     const newCart = cart.map(item => 
-      item.id === itemId ? { ...item, quantidade } : item
+      // CORREÇÃO: Atribuindo o valor do argumento 'quantity' para a propriedade 'quantidade'
+      item.id === itemId ? { ...item, quantidade: quantity } : item
     );
     saveCartToFirebase(newCart);
   };
@@ -103,7 +104,7 @@ export const CartProvider = ({ children }: { children: ReactNode }) => {
     saveCartToFirebase([]);
   };
 
-  // 4. Cálculos Derivados (Memoizados implicitamente pelo render cycle do React Native neste contexto simples)
+  // 4. Cálculos Derivados
   const cartTotal = cart.reduce((total, item) => total + (Number(item.preco) * item.quantidade), 0);
   const cartCount = cart.reduce((count, item) => count + item.quantidade, 0);
 
