@@ -5,7 +5,13 @@ import { Platform } from "react-native";
 
 // Configurações do Firebase
 const firebaseConfig = {
- 
+  apiKey: "AIzaSyDiXvKbEZrUkjOV7ZRdAqtQMk3yE2E56DE",
+  authDomain: "nine-half-6cb01.firebaseapp.com",
+  databaseURL: "https://nine-half-6cb01-default-rtdb.firebaseio.com",
+  projectId: "nine-half-6cb01",
+  storageBucket: "nine-half-6cb01.firebasestorage.app",
+  messagingSenderId: "558765463972",
+  appId: "1:558765463972:web:e926425b0c1825b282c931"
 
 };
 
