@@ -1,7 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useNavigation } from "@react-navigation/native";
 import { get, onValue, push, ref, remove, set, update } from "firebase/database";
 import { memo, useEffect, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Animated,
   FlatList,
@@ -18,7 +20,6 @@ import {
   Vibration,
   View
 } from "react-native";
-// CORREÇÃO: Importando tipos do arquivo global para evitar dependência circular
 import { DarkButton, DarkInput } from "../components/common/DarkUI";
 import { useCart } from '../context/CartContext';
 import { auth, database } from "../services/connectionFirebase";
@@ -115,10 +116,15 @@ const SneakerForm = memo(({ formState, onFormChange }: SneakerFormProps) => {
 
 // --- TELA PRINCIPAL ---
 export default function PeixesScreen() {
+  const navigation = useNavigation<any>();
   const [products, setProducts] = useState<SneakerProduct[]>([]);
   const user = auth.currentUser;
-  const fadeAnim = useRef(new Animated.Value(0)).current;
   
+  // CORREÇÃO: Inicia visível (valor 1) para garantir que a tela apareça
+  const fadeAnim = useRef(new Animated.Value(1)).current;
+  
+  const [loading, setLoading] = useState(true);
+
   // Hook do Carrinho
   const { addToCart, cart, removeFromCart, updateQuantity, cartTotal, cartCount, clearCart } = useCart();
 
@@ -138,14 +144,24 @@ export default function PeixesScreen() {
   });
 
   useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      setLoading(false);
+      return;
+    }
+    
+    setLoading(true);
     const peixesRef = ref(database, `users/${user.uid}/peixes`);
+    
     const unsubscribe = onValue(peixesRef, (snapshot) => {
       const data = snapshot.val();
       const loadedProducts: SneakerProduct[] = data ? Object.keys(data).map(k => ({ id: k, ...data[k] })) : [];
       setProducts(loadedProducts);
-      Animated.timing(fadeAnim, { toValue: 1, duration: 600, useNativeDriver: true }).start();
+      setLoading(false);
+    }, (error) => {
+        console.error("Erro ao carregar:", error);
+        setLoading(false); // Garante que o loading pare mesmo com erro
     });
+    
     return unsubscribe;
   }, [user]);
 
@@ -178,13 +194,10 @@ export default function PeixesScreen() {
     setIsCheckingOut(true);
 
     try {
-      // 1. Buscar Lotes Atuais (Estoque) para baixa
       const lotsSnapshot = await get(ref(database, `users/${user.uid}/lots`));
       const lotsData = lotsSnapshot.val() || {};
-      // Cast com tipo global Lote
       const lotsList = Object.keys(lotsData).map(k => ({ id: k, ...lotsData[k] })) as Lote[];
 
-      // 2. Processar Itens do Carrinho e Preparar Atualizações
       const updates: Record<string, any> = {};
       let itemsUpdated = 0;
 
@@ -210,7 +223,6 @@ export default function PeixesScreen() {
         await update(ref(database), updates);
       }
 
-      // 3. Criar Pedido
       const orderRef = push(ref(database, `users/${user.uid}/orders`));
       const resumoProdutos = cart.map(i => `${i.quantidade}x ${i.modelo}`).join(', ');
       
@@ -231,11 +243,7 @@ export default function PeixesScreen() {
       clearCart();
       setIsCartVisible(false);
       
-      const msg = itemsUpdated > 0 
-        ? "Compra realizada e estoque atualizado!" 
-        : "Compra realizada! (Nenhum lote correspondente encontrado para baixa)";
-        
-      Alert.alert("Pedido Realizado", msg);
+      Alert.alert("Pedido Realizado", "Venda registrada com sucesso!");
 
     } catch (error) {
       console.error(error);
@@ -269,7 +277,11 @@ export default function PeixesScreen() {
     if (!formState.modelo.trim() || !formState.marca.trim()) {
       return Alert.alert("Atenção", "Marca e Modelo são obrigatórios.");
     }
-    if (!user) return;
+    
+    if (!user) {
+      Alert.alert("Sessão Expirada", "Faça login novamente para salvar.");
+      return;
+    }
 
     setIsSaving(true);
     const productData = {
@@ -293,6 +305,7 @@ export default function PeixesScreen() {
       }
       setIsAddOrEditModalVisible(false);
     } catch (error) { 
+      console.error(error);
       Alert.alert("Erro", "Falha ao salvar."); 
     } finally {
       setIsSaving(false);
@@ -367,6 +380,23 @@ export default function PeixesScreen() {
 
   const renderItem: ListRenderItem<SneakerProduct> = ({ item }) => <ProductCard item={item} />;
 
+  // Se não tiver usuário
+  if (!user) {
+    return (
+      <View style={styles.loadingContainer}>
+        <Ionicons name="alert-circle-outline" size={48} color="#F59E0B" />
+        <Text style={{color: '#94A3B8', marginTop: 10, marginBottom: 20, fontSize: 16}}>
+          Sessão expirada.
+        </Text>
+        <DarkButton 
+          title="Entrar Novamente" 
+          onPress={() => navigation.navigate('Login')} 
+          icon="log-in-outline"
+        />
+      </View>
+    );
+  }
+
   return (
     <ImageBackground 
       source={require('../../assets/images/logo.jpg')}
@@ -398,18 +428,32 @@ export default function PeixesScreen() {
           </View>
         </View>
 
-        <FlatList 
-          data={products} 
-          renderItem={renderItem} 
-          keyExtractor={item => item.id}
-          contentContainerStyle={styles.listContainer}
-          ListEmptyComponent={
-            <View style={styles.emptyState}>
-              <Ionicons name="pricetags-outline" size={56} color="rgba(255,255,255,0.2)" />
-              <Text style={styles.emptyText}>Nenhum produto cadastrado.</Text>
-            </View>
-          }
-        />
+        {loading ? (
+           <View style={{flex: 1, justifyContent: 'center', alignItems: 'center'}}>
+              <ActivityIndicator size="large" color="#F59E0B" />
+           </View>
+        ) : (
+          <FlatList 
+            data={products} 
+            renderItem={renderItem} 
+            keyExtractor={item => item.id}
+            contentContainerStyle={styles.listContainer}
+            ListEmptyComponent={
+              <View style={styles.emptyState}>
+                <Ionicons name="pricetags-outline" size={56} color="rgba(255,255,255,0.2)" />
+                <Text style={styles.emptyText}>Nenhum produto cadastrado.</Text>
+                
+                {/* BOTÃO PARA CADASTRAR O PRIMEIRO MODELO */}
+                <DarkButton 
+                  title="Cadastrar Primeiro Modelo" 
+                  onPress={openAddModal}
+                  style={{marginTop: 20}}
+                  icon="add-circle-outline"
+                />
+              </View>
+            }
+          />
+        )}
       </Animated.View>
 
       {/* MODAL CARRINHO */}
@@ -531,6 +575,7 @@ const styles = StyleSheet.create({
   background: { flex: 1, backgroundColor: '#0A0F1E' },
   overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(10, 15, 30, 0.92)' },
   container: { flex: 1 },
+  loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0A0F1E', padding: 20 },
   listContainer: { padding: 20, paddingBottom: 80 },
   
   header: {

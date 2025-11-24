@@ -287,7 +287,10 @@ export default function LotesScreen() {
   });
 
   useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      setLoading(false); // --- CORREÇÃO: Evita carregamento infinito se não tiver user
+      return;
+    }
     
     setLoading(true);
     const lotesRef = ref(database, `users/${user.uid}/lots`);

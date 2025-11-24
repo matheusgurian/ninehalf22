@@ -4,7 +4,6 @@ import { StackNavigationProp } from "@react-navigation/stack";
 import { onValue, ref } from "firebase/database";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Animated,
   Dimensions,
   Modal,
@@ -17,7 +16,6 @@ import {
   Text,
   View
 } from "react-native";
-// CORREÇÃO: Importando de 'types/global' para quebrar o ciclo de dependência
 import { DarkButton } from "../components/common/DarkUI";
 import { useCart } from "../context/CartContext";
 import { auth, database } from "../services/connectionFirebase";
@@ -28,7 +26,6 @@ type NavigationProps = StackNavigationProp<RootStackParamList, "Dashboard">;
 const { width } = Dimensions.get('window');
 
 // ==================== INTERFACES AUXILIARES ====================
-// 'Pedido' agora vem do global.ts
 
 interface ActionCardProps {
   title: string;
@@ -134,6 +131,7 @@ export default function DashboardScreen() {
     const modelsRef = ref(database, `users/${user.uid}/peixes`);
     const ordersRef = ref(database, `users/${user.uid}/orders`);
 
+    // Adicionado tratamento de erro para garantir que não trave silenciosamente
     const unsubLots = onValue(lotsRef, (snapshot) => {
       let stockVal = 0;
       let profitVal = 0;
@@ -168,11 +166,15 @@ export default function DashboardScreen() {
         totalItems: itemsCount,
         averageMargin: lotsCount > 0 ? totalMargin / lotsCount : 0
       }));
+    }, (error) => {
+      console.error("Erro ao carregar lotes:", error);
     });
 
     const unsubModels = onValue(modelsRef, (snapshot) => {
       const count = snapshot.exists() ? Object.keys(snapshot.val()).length : 0;
       setMetrics(prev => ({ ...prev, totalModels: count }));
+    }, (error) => {
+      console.error("Erro ao carregar modelos:", error);
     });
     
     const unsubOrders = onValue(ordersRef, (snapshot) => {
@@ -183,7 +185,6 @@ export default function DashboardScreen() {
       if (snapshot.exists()) {
         const data = snapshot.val();
         Object.keys(data).forEach(key => {
-          // Cast seguro para o tipo Pedido
           const order = { id: key, ...data[key] } as Pedido;
           loadedOrders.push(order);
           
@@ -199,6 +200,8 @@ export default function DashboardScreen() {
       
       setOrders(loadedOrders.sort((a, b) => b.timestamp - a.timestamp));
       setMetrics(prev => ({ ...prev, totalRevenue: revenue, pendingOrdersCount: pending }));
+    }, (error) => {
+      console.error("Erro ao carregar pedidos:", error);
     });
 
     Animated.parallel([
@@ -312,10 +315,19 @@ export default function DashboardScreen() {
     );
   };
 
+  // === CORREÇÃO CRÍTICA ===
+  // Se não houver usuário, não trava no loading, oferece opção de relogar.
   if (!user) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#F59E0B"/>
+        <Text style={{color: '#94A3B8', marginBottom: 20, fontSize: 16}}>
+          Sessão expirada.
+        </Text>
+        <DarkButton 
+          title="Entrar Novamente" 
+          onPress={() => navigation.navigate('Login')} 
+          icon="log-in-outline"
+        />
       </View>
     );
   }
@@ -538,8 +550,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: '#0A0F1E',
+    padding: 20,
   },
-  
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -587,12 +599,10 @@ const styles = StyleSheet.create({
   brandAccent: {
     color: '#F59E0B',
   },
-
   scrollContainer: {
     flex: 1,
     paddingHorizontal: 20,
   },
-  
   welcomeSection: {
     marginTop: 24,
     marginBottom: 24,
@@ -609,7 +619,6 @@ const styles = StyleSheet.create({
     fontSize: 28,
     fontWeight: '800',
   },
-
   statsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -653,7 +662,6 @@ const styles = StyleSheet.create({
     borderRadius: 2,
     width: 24,
   },
-
   sectionContainer: {
     marginBottom: 24,
   },
@@ -729,7 +737,6 @@ const styles = StyleSheet.create({
   actionCardRight: {
     justifyContent: 'center',
   },
-
   ordersCard: {
     backgroundColor: '#1E293B',
     borderRadius: 16,
@@ -779,7 +786,6 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     marginTop: 2,
   },
-
   menuOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.8)',
