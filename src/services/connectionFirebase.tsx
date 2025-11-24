@@ -1,9 +1,9 @@
-// services/connectionFirebase.tsx
-import { initializeApp } from "firebase/app";
-import { getAuth } from "firebase/auth";
+import { getApp, getApps, initializeApp } from "firebase/app";
+import { getAuth, initializeAuth, inMemoryPersistence } from "firebase/auth";
 import { getDatabase } from "firebase/database";
+import { Platform } from "react-native";
 
-// Configuração do Firebase para o projeto Nine Half
+// Configurações do Firebase
 const firebaseConfig = {
   apiKey: "AIzaSyBq4irKttBfZTh0QL6FkHAyT1wVBohKTMc",
   authDomain: "ninehalf-febea.firebaseapp.com",
@@ -14,11 +14,32 @@ const firebaseConfig = {
   appId: "1:209021234569:web:33f69ae2441bb9ea82c558"
 };
 
-// Inicializa o Firebase
-const app = initializeApp(firebaseConfig);
+let app;
+let auth: any;
 
-// Exporta os serviços de Autenticação e Banco de Dados para uso no app
-export const auth = getAuth(app);
-export const database = getDatabase(app);
+if (!getApps().length) {
+  app = initializeApp(firebaseConfig);
+  
+  // Configuração de Auth simplificada para evitar dependências externas (AsyncStorage)
+  // que podem não estar instaladas no ambiente.
+  if (Platform.OS === 'web') {
+    auth = getAuth(app);
+  } else {
+    // Para mobile sem AsyncStorage instalado, usamos inMemoryPersistence ou padrão
+    // Isso garante que o app rode sem erro de "module not found"
+    try {
+      auth = initializeAuth(app, {
+        persistence: inMemoryPersistence
+      });
+    } catch (e) {
+      auth = getAuth(app);
+    }
+  }
+} else {
+  app = getApp();
+  auth = getAuth(app);
+}
 
-export default app;
+const database = getDatabase(app);
+
+export { auth, database };

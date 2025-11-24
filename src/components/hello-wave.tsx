@@ -1,22 +1,37 @@
-import Animated from 'react-native-reanimated';
+import { StyleSheet } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
+
+import { ThemedText } from '@/components/themed-text';
 
 export function HelloWave() {
+  const rotationAnimation = useSharedValue(0);
+
+  rotationAnimation.value = withRepeat(
+    withSequence(withTiming(25, { duration: 150 }), withTiming(0, { duration: 150 })),
+    4 // Repete a animação 4 vezes
+  );
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${rotationAnimation.value}deg` }],
+  }));
+
   return (
-    <Animated.Text
-      style={{
-        fontSize: 28,
-        lineHeight: 32,
-        marginTop: -6,
-        // Alterado de Rotação (Aceno) para Escala (Pulso de Hype)
-        animationName: {
-          '0%': { transform: [{ scale: 1 }] },
-          '50%': { transform: [{ scale: 1.25 }] }, // Pulso de destaque
-          '100%': { transform: [{ scale: 1 }] },
-        },
-        animationIterationCount: 4, // Mantido o padrão de repetição
-        animationDuration: '800ms', // Ajustado para um pulso mais suave
-      }}>
-      🔥
-    </Animated.Text>
+    <Animated.View style={animatedStyle}>
+      <ThemedText style={styles.text}>👋</ThemedText>
+    </Animated.View>
   );
 }
+
+const styles = StyleSheet.create({
+  text: {
+    fontSize: 28,
+    lineHeight: 32,
+    marginTop: -6,
+  },
+});

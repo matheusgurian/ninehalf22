@@ -1,50 +1,52 @@
 {
   "expo": {
     "name": "Nine Half",
-    "slug": "nine-half-sneakers",
+    "slug": "nine-half",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "ninehalf",
     "userInterfaceStyle": "dark",
-    "newArchEnabled": true,
+    "backgroundColor": "#0A0F1E",
+    "splash": {
+      "image": "./assets/images/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0A0F1E"
+    },
     "ios": {
       "supportsTablet": true,
-      "userInterfaceStyle": "dark"
+      "bundleIdentifier": "com.ninehalf.store",
+      "userInterfaceStyle": "dark",
+      "backgroundColor": "#0A0F1E",
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#0A0F1E",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "foregroundImage": "./assets/images/adaptive-icon.png",
+        "backgroundColor": "#0A0F1E"
       },
-      "edgeToEdgeEnabled": true,
-      "predictiveBackGestureEnabled": false,
-      "userInterfaceStyle": "dark"
+      "package": "com.ninehalf.store",
+      "userInterfaceStyle": "dark",
+      "backgroundColor": "#0A0F1E",
+      "statusBar": {
+        "backgroundColor": "#0A0F1E",
+        "style": "light",
+        "translucent": false
+      }
     },
     "web": {
+      "bundler": "metro",
       "output": "static",
-      "favicon": "./assets/images/favicon.png"
+      "favicon": "./assets/images/favicon.png",
+      "backgroundColor": "#0A0F1E"
     },
     "plugins": [
-      "expo-router",
-      [
-        "expo-splash-screen",
-        {
-          "image": "./assets/images/splash-icon.png",
-          "imageWidth": 200,
-          "resizeMode": "contain",
-          "backgroundColor": "#0A0F1E",
-          "dark": {
-            "backgroundColor": "#0A0F1E"
-          }
-        }
-      ]
+      "expo-router"
     ],
     "experiments": {
-      "typedRoutes": true,
-      "reactCompiler": true
+      "typedRoutes": true
     }
   }
 }

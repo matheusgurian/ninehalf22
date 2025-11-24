@@ -1,30 +1,39 @@
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
-import React from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useState } from 'react';
+import {
+  ActivityIndicator,
+  KeyboardTypeOptions,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  ViewStyle,
+} from 'react-native';
 
-// --- INTERFACES DOS COMPONENTES ---
+// --- TIPOS ---
 interface InputFieldProps {
   label: string;
-  icon: any;
   value: string;
   onChangeText: (text: string) => void;
-  placeholder: string;
+  placeholder?: string;
   secureTextEntry?: boolean;
-  keyboardType?: 'default' | 'email-address' | 'numeric' | 'phone-pad';
+  keyboardType?: KeyboardTypeOptions;
+  icon?: keyof typeof Ionicons.glyphMap;
   error?: boolean;
   errorMessage?: string;
-  children?: React.ReactNode;
-  maxLength?: number;
   autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
+  maxLength?: number;
+  children?: React.ReactNode;
 }
 
 interface AuthButtonProps {
   title: string;
   onPress: () => void;
   loading?: boolean;
-  icon: any;
-  gradientColors: [string, string];
+  icon?: keyof typeof Ionicons.glyphMap;
+  gradientColors?: string[]; // Mantido para compatibilidade de interface
+  style?: ViewStyle;
 }
 
 interface SwitchAuthLinkProps {
@@ -33,113 +42,146 @@ interface SwitchAuthLinkProps {
   onPress: () => void;
 }
 
-// ==================== COMPONENTES REUTILIZÁVEIS ====================
+// --- COMPONENTES ---
 
-export const InputField = ({ label, icon, value, onChangeText, placeholder, secureTextEntry, keyboardType, error, errorMessage, children, maxLength, autoCapitalize }: InputFieldProps) => (
-  <View style={styles.inputWrapper}>
-    <Text style={styles.inputLabel}>
-      <Ionicons name={icon} size={14} color="#475569" /> {label}
-    </Text>
-    <View style={[
-      styles.inputContainer,
-      error && styles.inputContainerError
-    ]}>
-      <TextInput
-        style={styles.input}
-        placeholder={placeholder}
-        placeholderTextColor="#94A3B8"
-        value={value}
-        onChangeText={onChangeText}
-        secureTextEntry={secureTextEntry}
-        keyboardType={keyboardType}
-        autoCapitalize={autoCapitalize || 'none'}
-        maxLength={maxLength}
-      />
-      {children}
-    </View>
-    {error && errorMessage && (
-      <View style={styles.errorContainer}>
-        <Ionicons name="alert-circle-outline" size={12} color="#EF4444" />
-        <Text style={styles.errorText}>{errorMessage}</Text>
-      </View>
-    )}
-  </View>
-);
+export const InputField = ({
+  label,
+  value,
+  onChangeText,
+  placeholder,
+  secureTextEntry = false,
+  keyboardType = 'default',
+  icon,
+  error,
+  errorMessage,
+  autoCapitalize = 'sentences',
+  maxLength,
+  children,
+}: InputFieldProps) => {
+  const [isFocused, setIsFocused] = useState(false);
 
-export const AuthButton = ({ title, onPress, loading, icon, gradientColors }: AuthButtonProps) => (
-  <>
-    {loading ? (
-      <View style={styles.loadingContainer}>
-        {/* Spinner atualizado para a cor da marca (Laranja) */}
-        <ActivityIndicator size="large" color="#F59E0B" />
-        <Text style={styles.loadingText}>Processando...</Text>
-      </View>
-    ) : (
-      <Pressable
-        style={({ pressed }) => [
-          styles.actionButton, 
-          pressed && styles.buttonPressed
+  return (
+    <View style={styles.inputContainer}>
+      <Text style={styles.label}>{label}</Text>
+      <View
+        style={[
+          styles.inputWrapper,
+          isFocused && styles.inputFocused,
+          error && styles.inputError,
         ]}
-        onPress={onPress}
-        android_ripple={{ color: "rgba(255,255,255,0.3)" }}
       >
-        <LinearGradient
-            colors={gradientColors}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={styles.buttonGradient}
-        >
-            <Text style={styles.actionButtonText}>{title}</Text>
-            <View style={styles.buttonIconContainer}>
-                <Ionicons name={icon} size={20} color="#fff" />
-            </View>
-        </LinearGradient>
-      </Pressable>
-    )}
-  </>
-);
+        {icon && (
+          <Ionicons
+            name={icon}
+            size={20}
+            color={error ? '#EF4444' : isFocused ? '#F59E0B' : '#94A3B8'}
+            style={styles.icon}
+          />
+        )}
+        <TextInput
+          style={styles.input}
+          value={value}
+          onChangeText={onChangeText}
+          placeholder={placeholder}
+          placeholderTextColor="#94A3B8"
+          secureTextEntry={secureTextEntry}
+          keyboardType={keyboardType}
+          autoCapitalize={autoCapitalize}
+          maxLength={maxLength}
+          onFocus={() => setIsFocused(true)}
+          onBlur={() => setIsFocused(false)}
+        />
+        {children}
+      </View>
+      {error && errorMessage && (
+        <View style={styles.errorContainer}>
+          <Ionicons name="alert-circle" size={12} color="#EF4444" />
+          <Text style={styles.errorText}>{errorMessage}</Text>
+        </View>
+      )}
+    </View>
+  );
+};
 
-export const SwitchAuthLink = ({ mainText, linkText, onPress }: SwitchAuthLinkProps) => (
-  <View style={styles.switchContainer}>
-    <Text style={styles.switchText}>{mainText} </Text>
-    <Pressable onPress={onPress} hitSlop={10}>
-      <Text style={styles.switchLink}>{linkText}</Text>
+export const AuthButton = ({ title, onPress, loading, icon, style }: AuthButtonProps) => {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={loading}
+      style={({ pressed }) => [
+        styles.button,
+        pressed && styles.buttonPressed,
+        style,
+      ]}
+    >
+      {loading ? (
+        <ActivityIndicator color="#FFF" />
+      ) : (
+        <View style={styles.buttonContent}>
+          <Text style={styles.buttonText}>{title}</Text>
+          {icon && <Ionicons name={icon} size={20} color="#FFF" style={{ marginLeft: 8 }} />}
+        </View>
+      )}
     </Pressable>
-  </View>
-);
+  );
+};
 
-// ==================== ESTILOS DOS COMPONENTES ====================
+export const SwitchAuthLink = ({ mainText, linkText, onPress }: SwitchAuthLinkProps) => {
+  return (
+    <View style={styles.linkContainer}>
+      <Text style={styles.linkMainText}>{mainText} </Text>
+      <Pressable onPress={onPress} hitSlop={8}>
+        <Text style={styles.linkText}>{linkText}</Text>
+      </Pressable>
+    </View>
+  );
+};
+
+// --- ESTILOS ---
 const styles = StyleSheet.create({
-  inputWrapper: {
-    marginBottom: 18,
+  // Input Styles
+  inputContainer: {
+    marginBottom: 16,
   },
-  inputLabel: {
+  label: {
     fontSize: 12,
-    fontWeight: "700",
-    color: "#475569",
-    marginBottom: 6,
+    fontWeight: '700',
+    color: '#64748B',
+    marginBottom: 8,
     marginLeft: 4,
     textTransform: 'uppercase',
     letterSpacing: 0.5,
   },
-  inputContainer: {
+  inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: "#F8FAFC",
-    borderRadius: 14, // Refinado para combinar com o novo design
-    borderWidth: 1.5,
-    borderColor: "#E2E8F0",
-    paddingHorizontal: 16,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    height: 50,
+    paddingHorizontal: 12,
   },
-  inputContainerError: {
-    borderColor: "#EF4444",
-    backgroundColor: "#FEF2F2",
+  inputFocused: {
+    borderColor: '#F59E0B', // Nine Half Gold
+    backgroundColor: '#FFF',
+    shadowColor: '#F59E0B',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  inputError: {
+    borderColor: '#EF4444',
+    backgroundColor: '#FEF2F2',
+  },
+  icon: {
+    marginRight: 10,
   },
   input: {
     flex: 1,
-    paddingVertical: 14,
     fontSize: 15,
-    color: "#0F172A",
+    color: '#1E293B',
     fontWeight: '500',
   },
   errorContainer: {
@@ -149,71 +191,56 @@ const styles = StyleSheet.create({
     marginLeft: 4,
   },
   errorText: {
-    color: "#EF4444",
-    fontSize: 12,
-    fontWeight: "600",
+    fontSize: 11,
+    color: '#EF4444',
     marginLeft: 4,
+    fontWeight: '600',
   },
-  loadingContainer: {
-    alignItems: "center",
-    paddingVertical: 20,
-  },
-  loadingText: {
-    marginTop: 12,
-    color: "#64748B",
-    fontSize: 14,
-    fontWeight: "600",
-  },
-  actionButton: {
-    borderRadius: 16,
-    elevation: 8,
-    shadowColor: "#F59E0B", // Sombra sutilmente colorida
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.2,
+
+  // Button Styles
+  button: {
+    backgroundColor: '#F59E0B',
+    height: 54,
+    borderRadius: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 10,
+    shadowColor: '#F59E0B',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
     shadowRadius: 10,
-    overflow: 'hidden',
-    marginTop: 12,
+    elevation: 6,
   },
   buttonPressed: {
-    opacity: 0.9,
+    opacity: 0.8,
     transform: [{ scale: 0.98 }],
   },
-  buttonGradient: {
-    paddingVertical: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    flexDirection: "row",
+  buttonContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
-  actionButtonText: {
-    color: "#FFFFFF",
-    fontWeight: "800",
+  buttonText: {
+    color: '#FFF',
     fontSize: 16,
-    letterSpacing: 0.5,
-    marginRight: 10,
+    fontWeight: '800',
     textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
-  buttonIconContainer: {
-    backgroundColor: "rgba(255, 255, 255, 0.2)",
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    justifyContent: "center",
-    alignItems: "center",
+
+  // Link Styles
+  linkContainer: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    marginTop: 24,
+    marginBottom: 10,
   },
-  switchContainer: {
-    flexDirection: "row",
-    justifyContent: "center",
-    alignItems: "center",
-    marginTop: 28,
-  },
-  switchText: {
-    color: "#64748B",
+  linkMainText: {
     fontSize: 14,
-    fontWeight: "500",
+    color: '#64748B',
   },
-  switchLink: {
-    color: "#D97706", // Laranja Escuro para contraste no fundo branco
+  linkText: {
     fontSize: 14,
-    fontWeight: "800",
+    fontWeight: '700',
+    color: '#F59E0B',
   },
 });

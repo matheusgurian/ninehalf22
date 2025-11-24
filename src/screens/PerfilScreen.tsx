@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from "@react-navigation/native";
 import { get, ref, update } from "firebase/database";
-import React, { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -16,7 +16,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  View
+  View,
 } from "react-native";
 import { auth, database } from "../services/connectionFirebase";
 
@@ -24,8 +24,7 @@ import { auth, database } from "../services/connectionFirebase";
 interface InputFieldProps {
   label: string;
   value: string;
-  // CORREÇÃO: Adicionado '?' para tornar opcional (pois o campo email não usa)
-  onChangeText?: (text: string) => void; 
+  onChangeText?: (text: string) => void;
   placeholder?: string;
   keyboardType?: KeyboardTypeOptions;
   editable?: boolean;
@@ -33,7 +32,7 @@ interface InputFieldProps {
   maxLength?: number;
 }
 
-// ==================== COMPONENTE DE INPUT MEMOIZADO ====================
+// ==================== COMPONENTE DE INPUT LOCAL ====================
 const InputField = memo(({ 
   label, 
   value, 
@@ -98,9 +97,9 @@ export default function PerfilScreen() {
   
   const [profile, setProfile] = useState({
     nome: "",
-    productionType: "",
+    productionType: "", // Mapeado: Tamanho do Tênis
     telefone: "",
-    nomePropriedade: "",
+    nomePropriedade: "", // Mapeado: Endereço
     cidade: "",
     estado: "",
   });
@@ -140,7 +139,7 @@ export default function PerfilScreen() {
         }),
       ]).start();
     });
-  }, [user, navigation, fadeAnim, slideAnim]);
+  }, [user, navigation]);
 
   const handleSave = async () => {
     if (!user) return;
@@ -153,7 +152,10 @@ export default function PerfilScreen() {
     setSaving(true);
     try {
       const userRef = ref(database, `users/${user.uid}/profile`);
-      await update(userRef, profile);
+      await update(userRef, {
+        ...profile,
+        updatedAt: new Date().toISOString()
+      });
       Alert.alert("Sucesso", "Perfil atualizado!", [
         { text: "OK", onPress: () => navigation.goBack() }
       ]);
@@ -220,14 +222,14 @@ export default function PerfilScreen() {
             <View style={styles.memberCardTop}>
               <Ionicons name="footsteps" size={32} color="#F59E0B" />
               <View style={styles.memberBadge}>
-                <Text style={styles.memberBadgeText}>VIP MEMBER</Text>
+                <Text style={styles.memberBadgeText}>VERIFIED</Text>
               </View>
             </View>
             
             <View style={styles.memberCardContent}>
               <Text style={styles.memberLabel}>NOME DO MEMBRO</Text>
               <Text style={styles.memberName} numberOfLines={1}>
-                {profile.nome.toUpperCase() || "USUÁRIO NINE HALF"}
+                {profile.nome.toUpperCase() || "NOVO USUÁRIO"}
               </Text>
               
               <View style={styles.memberDetailsRow}>
@@ -238,8 +240,8 @@ export default function PerfilScreen() {
                   </Text>
                 </View>
                 <View>
-                  <Text style={styles.memberLabel}>DESDE</Text>
-                  <Text style={styles.memberValue}>2025</Text>
+                  <Text style={styles.memberLabel}>TAMANHO</Text>
+                  <Text style={styles.memberValue}>{profile.productionType || "N/A"}</Text>
                 </View>
               </View>
             </View>
@@ -275,7 +277,7 @@ export default function PerfilScreen() {
 
             <InputField
               label="Celular / WhatsApp"
-              icon="call-outline"
+              icon="logo-whatsapp"
               value={profile.telefone}
               onChangeText={(text: string) => setProfile(p => ({ ...p, telefone: text }))}
               placeholder="(00) 00000-0000"
@@ -290,7 +292,7 @@ export default function PerfilScreen() {
             </View>
 
             <InputField
-              label="Endereço Principal"
+              label="Endereço de Entrega"
               icon="home-outline"
               value={profile.nomePropriedade}
               onChangeText={(text: string) => setProfile(p => ({ ...p, nomePropriedade: text }))}
@@ -320,15 +322,15 @@ export default function PerfilScreen() {
             </View>
 
             <InputField
-              label="Tamanho Padrão (US)"
+              label="Meu Tamanho (Padrão)"
               icon="resize-outline"
               value={profile.productionType}
               onChangeText={(text: string) => setProfile(p => ({ ...p, productionType: text }))}
-              placeholder="Ex: 9.5, 10, 11..."
+              placeholder="Ex: 41 BR / 9.5 US"
             />
           </Animated.View>
 
-          {/* BOTÕES */}
+          {/* BOTÕES DE AÇÃO */}
           <View style={styles.actionsContainer}>
             <Pressable
               style={({ pressed }) => [
@@ -337,7 +339,7 @@ export default function PerfilScreen() {
               ]}
               onPress={() => navigation.goBack()}
             >
-              <Text style={styles.cancelText}>Voltar</Text>
+              <Text style={styles.cancelText}>Cancelar</Text>
             </Pressable>
 
             <Pressable
@@ -365,6 +367,7 @@ export default function PerfilScreen() {
   );
 }
 
+// ==================== STYLES ====================
 const styles = StyleSheet.create({
   backgroundImage: {
     flex: 1,

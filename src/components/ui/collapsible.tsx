@@ -1,27 +1,26 @@
 import { Ionicons } from '@expo/vector-icons';
 import { PropsWithChildren, useState } from 'react';
-import { StyleSheet, TouchableOpacity, useColorScheme } from 'react-native';
+import { StyleSheet, TouchableOpacity } from 'react-native';
 
-// Correção dos caminhos de importação:
-import { ThemedText } from '../themed-text'; // Sai de 'ui' para 'components'
-import { ThemedView } from '../themed-view'; // Sai de 'ui' para 'components'
-import { Colors } from '../../../constants/Colors'; // Sai de 'ui' -> 'components' -> 'src' -> Raiz -> 'constants'
+import { ThemedText } from '@/components/themed-text';
+import { ThemedView } from '@/components/themed-view';
+import { Colors } from '@/constants/Colors';
 
 export function Collapsible({ children, title }: PropsWithChildren & { title: string }) {
   const [isOpen, setIsOpen] = useState(false);
-  const theme = useColorScheme() ?? 'light';
+  // Força o tema dark conforme a identidade visual do projeto
+  const theme = 'dark'; 
 
   return (
     <ThemedView>
       <TouchableOpacity
         style={styles.heading}
         onPress={() => setIsOpen((value) => !value)}
-        activeOpacity={0.7}
-      >
+        activeOpacity={0.8}>
         <Ionicons
           name={isOpen ? 'chevron-down' : 'chevron-forward-outline'}
           size={18}
-          color={isOpen ? Colors[theme].tint : Colors[theme].icon}
+          color={Colors[theme].icon}
         />
         <ThemedText type="defaultSemiBold">{title}</ThemedText>
       </TouchableOpacity>
@@ -35,7 +34,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingVertical: 4,
+    paddingVertical: 10,
   },
   content: {
     marginTop: 6,

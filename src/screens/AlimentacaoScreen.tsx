@@ -1,117 +1,137 @@
-import React, { useState, useEffect } from "react";
-import {
-  View, Text, TextInput, StyleSheet, Pressable, Alert, FlatList,
-  ListRenderItem, ScrollView, Modal, ActivityIndicator, StatusBar, ImageBackground, Dimensions
-} from "react-native";
-import { ref, onValue, push, set } from "firebase/database";
-import { database, auth } from "../services/connectionFirebase";
-import { Lote, AlimentacaoRegistro } from "../../app/(tabs)";
 import { Ionicons } from "@expo/vector-icons";
+import { onValue, push, ref, remove, set } from "firebase/database";
+import { useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  ImageBackground,
+  KeyboardAvoidingView,
+  ListRenderItem,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  View
+} from "react-native";
+// CORREÇÃO: Importando tipos de 'types/global' para quebrar o ciclo
+import { DarkButton, DarkInput, DarkSelect } from "../components/common/DarkUI";
+import { auth, database } from "../services/connectionFirebase";
+import { AlimentacaoRegistro, Lote } from "../types/global";
 
-const { width } = Dimensions.get('window');
+const ADMIN_PASSWORD = 'admin123';
 
-// --- LÓGICA DA TABELA DE "INSUMOS" (Adaptada visualmente) ---
-// Lógica original mantida, apenas reinterpretada visualmente
-const getTaxaPorPeso = (pesoGramas: number): number => {
-  if (pesoGramas <= 5) return 0.10;   
-  if (pesoGramas <= 20) return 0.08;  
-  if (pesoGramas <= 50) return 0.06;  
-  if (pesoGramas <= 100) return 0.05; 
-  if (pesoGramas <= 200) return 0.04; 
-  if (pesoGramas <= 400) return 0.03; 
-  return 0.02; 
+// --- TIPOS ---
+type SneakerDrop = Lote & {
+  marca?: string;
+  modelo?: string;
+  cor?: string;
 };
 
-const getFatorTemperatura = (tempCelsius: number): number => {
-  if (tempCelsius < 18) return 0.5;
-  if (tempCelsius < 22) return 0.8;
-  if (tempCelsius > 30) return 0.9;
-  return 1.0; 
+type CareRecord = AlimentacaoRegistro & {
+  servico?: string;
+  nivelSujeira?: number;
 };
 
-const getFrequenciaPorPeso = (pesoGramas: number): string => {
-  if (pesoGramas < 20) return "High Intensity (4-6x)";
-  if (pesoGramas < 100) return "Medium Care (3-4x)";
-  return "Standard Clean (2-3x)";
+const calcularInsumos = (qtdPares: number, nivelSujeira: number) => {
+  let basePorPar = 10; 
+  if (nivelSujeira >= 4) basePorPar = 25; 
+  else if (nivelSujeira === 3) basePorPar = 18; 
+  else if (nivelSujeira === 2) basePorPar = 12; 
+  
+  const totalSolucao = qtdPares * basePorPar;
+  const tempoEstimadoMinutos = qtdPares * (nivelSujeira * 5);
+
+  return {
+    totalSolucao, 
+    tempoEstimado: tempoEstimadoMinutos, 
+    fator: basePorPar
+  };
 };
 
-// --- TELA PRINCIPAL ---
 export default function AlimentacaoScreen() {
-  const [lotes, setLotes] = useState<Lote[]>([]);
-  const [registros, setRegistros] = useState<AlimentacaoRegistro[]>([]);
-  const [selectedLote, setSelectedLote] = useState<Lote | null>(null);
+  const [lotes, setLotes] = useState<SneakerDrop[]>([]);
+  const [registros, setRegistros] = useState<CareRecord[]>([]);
+  const [selectedLote, setSelectedLote] = useState<SneakerDrop | null>(null);
+  const [loading, setLoading] = useState(false);
+  
+  // Modais
   const [isLoteModalVisible, setIsLoteModalVisible] = useState(false);
+  const [isDeleteModalVisible, setIsDeleteModalVisible] = useState(false);
+  
+  // Estados de Exclusão
+  const [selectedRecord, setSelectedRecord] = useState<CareRecord | null>(null);
+  const [passwordInput, setPasswordInput] = useState('');
+
   const user = auth.currentUser;
 
-  // Estados da Calculadora
-  const [pesoMedio, setPesoMedio] = useState('');
-  const [temperatura, setTemperatura] = useState('');
+  // Estados do Formulário
+  const [nivelSujeira, setNivelSujeira] = useState('');
   const [calculo, setCalculo] = useState<any>(null);
+  const [tipoServico, setTipoServico] = useState('Limpeza Padrão');
+  const [qtdProdutoUsado, setQtdProdutoUsado] = useState('');
+  const [custoServico, setCustoServico] = useState('');
 
-  // Estados do Registro
-  const [qtdFornecida, setQtdFornecida] = useState('');
-  const [sobras, setSobras] = useState('');
-
-  // Busca lotes e registros do lote selecionado
+  // Carregar Dados
   useEffect(() => {
     if (!user) return;
+    setLoading(true);
     const lotesRef = ref(database, `users/${user.uid}/lots`);
+    
     const unsubLotes = onValue(lotesRef, s => {
-      setLotes(s.val() ? Object.keys(s.val()).map(k => ({ id: k, ...s.val()[k] })) : []);
+      const data = s.val();
+      const loadedLotes = data ? Object.keys(data).map(k => ({ id: k, ...data[k] })) as SneakerDrop[] : [];
+      // Filtra apenas lotes ativos
+      setLotes(loadedLotes.filter((l) => l.status === 'ativo' && Number(l.quantidade) > 0));
+      setLoading(false);
     });
 
-    let unsubRegistros = () => {};
-    if (selectedLote) {
-      const registrosRef = ref(database, `users/${user.uid}/alimentacao/${selectedLote.id}`);
-      unsubRegistros = onValue(registrosRef, s => {
-        const data = s.val();
-        const loadedData = data ? Object.keys(data).map(k => ({ id: k, ...data[k] })) : [];
-        setRegistros(loadedData.sort((a, b) => new Date(b.data).getTime() - new Date(a.data).getTime()));
-      });
-    } else {
+    return () => unsubLotes();
+  }, [user]);
+
+  // Carregar Histórico
+  useEffect(() => {
+    if (!user || !selectedLote) {
       setRegistros([]);
+      return;
     }
 
-    return () => {
-      unsubLotes();
-      unsubRegistros();
-    };
+    const registrosRef = ref(database, `users/${user.uid}/alimentacao/${selectedLote.id}`);
+    const unsubRegistros = onValue(registrosRef, s => {
+      const data = s.val();
+      const loadedData = data ? Object.keys(data).map(k => ({ id: k, ...data[k] })) as CareRecord[] : [];
+      setRegistros(loadedData.sort((a, b) => new Date(b.data).getTime() - new Date(a.data).getTime()));
+    });
+
+    return () => unsubRegistros();
   }, [user, selectedLote]);
 
-  const handleSelectLote = (lote: Lote) => {
+  const handleSelectLote = (lote: SneakerDrop) => {
     setSelectedLote(lote);
-    setPesoMedio('');
-    setTemperatura('');
+    setNivelSujeira('');
     setCalculo(null);
-    setQtdFornecida('');
-    setSobras('');
+    setQtdProdutoUsado('');
+    setCustoServico('');
     setIsLoteModalVisible(false);
   };
   
   const handleCalcular = () => {
-    if (!selectedLote || !pesoMedio || !temperatura) {
-      return Alert.alert("Atenção", "Selecione um drop e preencha os parâmetros.");
+    if (!selectedLote) return Alert.alert("Atenção", "Selecione um drop primeiro.");
+    const nivel = Number(nivelSujeira);
+    if (isNaN(nivel) || nivel < 1 || nivel > 5) {
+      return Alert.alert("Erro", "Nível de sujeira deve ser entre 1 e 5.");
     }
-    const peso = parseFloat(pesoMedio.replace(',', '.'));
-    const temp = parseFloat(temperatura.replace(',', '.'));
-    const biomassa = (selectedLote.quantidade * peso) / 1000; // em Kg
-    const taxaBase = getTaxaPorPeso(peso);
-    const fatorTemp = getFatorTemperatura(temp);
-    const taxaAjustada = taxaBase * fatorTemp;
-    const racaoDiaria = biomassa * taxaAjustada * 1000; // em gramas
-    const frequencia = getFrequenciaPorPeso(peso);
-
-    setCalculo({
-      biomassa,
-      taxaRecomendada: taxaAjustada * 100,
-      racaoDiaria,
-      frequencia,
-    });
+    const resultado = calcularInsumos(Number(selectedLote.quantidade), nivel);
+    setCalculo(resultado);
+    setQtdProdutoUsado(resultado.totalSolucao.toString());
   };
 
   const handleRegistrar = async () => {
-    if (!user || !selectedLote || !qtdFornecida) {
-      return Alert.alert("Atenção", "Selecione um drop e informe a quantidade utilizada.");
+    if (!user || !selectedLote || !qtdProdutoUsado) {
+      return Alert.alert("Atenção", "Preencha a quantidade de produto.");
     }
     
     const newRegistroRef = push(ref(database, `users/${user.uid}/alimentacao/${selectedLote.id}`));
@@ -120,20 +140,46 @@ export default function AlimentacaoScreen() {
         data: new Date().toISOString(),
         loteId: selectedLote.id,
         loteNome: selectedLote.nomeLote,
-        quantidadeFornecida: parseFloat(qtdFornecida.replace(',', '.')) || 0,
-        sobrasEstimadas: parseFloat(sobras.replace(',', '.')) || 0,
-        biomassaCalculada: calculo?.biomassa || 0,
-        taxaAlimentarAplicada: calculo?.taxaRecomendada || 0,
+        servico: tipoServico,
+        quantidadeFornecida: Number(qtdProdutoUsado.replace(',', '.')) || 0,
+        custoRacao: Number(custoServico.replace(',', '.')) || 0,
+        nivelSujeira: Number(nivelSujeira) || 1,
+        sobrasEstimadas: 0, 
+        biomassaCalculada: Number(selectedLote.quantidade), 
+        taxaAlimentarAplicada: calculo?.fator || 0,
       });
+      
       Alert.alert("Sucesso", "Manutenção registrada!");
-      setQtdFornecida('');
-      setSobras('');
+      setQtdProdutoUsado('');
+      setCustoServico('');
+      setCalculo(null);
     } catch (e) {
-      Alert.alert("Erro", "Não foi possível salvar o registro.");
+      Alert.alert("Erro", "Não foi possível salvar.");
+    }
+  };
+
+  const openDeleteModal = (record: CareRecord) => {
+    setSelectedRecord(record);
+    setPasswordInput('');
+    setIsDeleteModalVisible(true);
+  };
+
+  const handleDeleteRecord = async () => {
+    if (passwordInput !== ADMIN_PASSWORD) {
+      return Alert.alert("Acesso Negado", "Senha incorreta.");
+    }
+    if (!user || !selectedLote || !selectedRecord) return;
+
+    try {
+      await remove(ref(database, `users/${user.uid}/alimentacao/${selectedLote.id}/${selectedRecord.id}`));
+      Alert.alert("Sucesso", "Registro removido.");
+      setIsDeleteModalVisible(false);
+    } catch (error) {
+      Alert.alert("Erro", "Falha ao excluir o registro.");
     }
   };
   
-  const renderRegistroItem: ListRenderItem<AlimentacaoRegistro> = ({ item }) => (
+  const renderRegistroItem: ListRenderItem<CareRecord> = ({ item }) => (
     <View style={styles.listItem}>
       <View style={styles.listItemHeader}>
         <View style={styles.dateContainer}>
@@ -142,26 +188,47 @@ export default function AlimentacaoScreen() {
             {new Date(item.data).toLocaleDateString('pt-BR')}
           </Text>
         </View>
-        <Text style={styles.listItemTime}>
-          {new Date(item.data).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
-        </Text>
+        <View style={{flexDirection: 'row', alignItems: 'center', gap: 8}}>
+            <Text style={styles.listItemTime}>
+            {new Date(item.data).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+            </Text>
+            <Pressable onPress={() => openDeleteModal(item)} style={styles.deleteIconBtn}>
+                <Ionicons name="trash-outline" size={16} color="#EF4444" />
+            </Pressable>
+        </View>
+      </View>
+      
+      <View style={styles.listMainInfo}>
+        <Text style={styles.serviceTitle}>{item.servico || 'Manutenção'}</Text>
+        {item.nivelSujeira && (
+            <View style={styles.levelBadge}>
+                <Text style={styles.levelText}>Nível {item.nivelSujeira}</Text>
+            </View>
+        )}
       </View>
       
       <View style={styles.listDetailsRow}>
         <View style={styles.detailBadge}>
-          <Text style={styles.detailLabel}>Aplicado</Text>
+          <Ionicons name="water-outline" size={12} color="#94A3B8" />
           <Text style={styles.detailValue}>{item.quantidadeFornecida}ml</Text>
         </View>
         
-        {item.sobrasEstimadas > 0 && (
-          <View style={[styles.detailBadge, styles.wasteBadge]}>
-            <Text style={styles.detailLabel}>Perda</Text>
-            <Text style={[styles.detailValue, {color: '#EF4444'}]}>{item.sobrasEstimadas}ml</Text>
+        {item.custoRacao ? (
+          <View style={[styles.detailBadge, {backgroundColor: 'rgba(16, 185, 129, 0.1)'}]}>
+            <Text style={[styles.detailValue, {color: '#10B981'}]}>R$ {item.custoRacao}</Text>
           </View>
-        )}
+        ) : null}
       </View>
     </View>
   );
+
+  if (loading && !selectedLote) {
+     return (
+      <View style={styles.loadingContainer}>
+        <ActivityIndicator size="large" color="#EC4899" />
+      </View>
+     );
+  }
 
   return (
     <ImageBackground 
@@ -172,169 +239,141 @@ export default function AlimentacaoScreen() {
       <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
       <View style={styles.overlay} />
 
-      <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
-        {/* Header */}
-        <View style={styles.header}>
-          <Text style={styles.title}>Sneaker Care</Text>
-          <Text style={styles.subtitle}>Gestão de Limpeza & Manutenção</Text>
-        </View>
-
-        {/* Seletor de Lote (Drop) */}
-        <Pressable 
-          style={({pressed}) => [styles.selectButton, pressed && styles.pressed]} 
-          onPress={() => setIsLoteModalVisible(true)}
-        >
-          <View style={styles.selectButtonContent}>
-            <View style={styles.selectIconBox}>
-              <Ionicons name="layers" size={24} color="#EC4899" />
-            </View>
-            <View>
-              <Text style={styles.selectLabel}>Coleção Selecionada</Text>
-              <Text style={styles.selectButtonText}>
-                {selectedLote ? selectedLote.nomeLote : "Selecione um Drop"}
-              </Text>
-            </View>
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{flex: 1}}>
+        <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
+          {/* Header */}
+          <View style={styles.header}>
+            <Text style={styles.title}>Sneaker Care</Text>
+            <Text style={styles.subtitle}>Manutenção & Restauração</Text>
           </View>
-          <Ionicons name="chevron-down" size={20} color="#64748B" />
-        </Pressable>
 
-        {selectedLote && (
-          <>
-            {/* Calculadora */}
-            <View style={styles.card}>
-              <View style={styles.cardHeader}>
-                <Ionicons name="calculator-outline" size={24} color="#EC4899" />
-                <Text style={styles.cardTitle}>Calculadora de Insumos</Text>
+          {/* Seletor de Lote */}
+          <DarkSelect 
+            label="Drop Selecionado"
+            value={selectedLote ? selectedLote.nomeLote : ""}
+            subValue={selectedLote ? `${selectedLote.marca} ${selectedLote.modelo} • ${selectedLote.quantidade} pares` : "Toque para selecionar"}
+            placeholder="Selecione um Drop"
+            icon="sparkles"
+            onPress={() => setIsLoteModalVisible(true)}
+          />
+
+          {selectedLote && (
+            <>
+              {/* Calculadora */}
+              <View style={styles.card}>
+                <View style={styles.cardHeader}>
+                  <Ionicons name="calculator-outline" size={20} color="#EC4899" />
+                  <Text style={styles.cardTitle}>Calculadora de Insumos</Text>
+                </View>
+                
+                <Text style={styles.cardDescription}>
+                  Estime a solução necessária baseada na condição dos pares.
+                </Text>
+
+                <View style={styles.inputRow}>
+                    <View style={{flex: 1}}>
+                        <DarkInput
+                            label="Nível Sujeira (1-5)"
+                            value={nivelSujeira}
+                            onChangeText={setNivelSujeira}
+                            placeholder="1=Leve, 5=Crit"
+                            keyboardType="numeric"
+                            maxLength={1}
+                            style={{marginBottom: 0}}
+                        />
+                    </View>
+                    <View style={{flex: 1, paddingTop: 20}}>
+                        <DarkButton 
+                            title="Calcular" 
+                            onPress={handleCalcular} 
+                            variant="secondary"
+                            style={{paddingVertical: 14}}
+                        />
+                    </View>
+                </View>
+
+                {calculo && (
+                    <View style={styles.resultContainer}>
+                        <View style={styles.resultRow}>
+                            <Text style={styles.resultLabel}>Solução Total:</Text>
+                            <Text style={styles.resultValue}>{calculo.totalSolucao} ml</Text>
+                        </View>
+                        <View style={styles.resultRow}>
+                            <Text style={styles.resultLabel}>Tempo Est.:</Text>
+                            <Text style={styles.resultValue}>~{(calculo.tempoEstimado / 60).toFixed(1)} horas</Text>
+                        </View>
+                    </View>
+                )}
               </View>
               
-              <Text style={styles.cardDescription}>
-                Estime a quantidade de produtos de limpeza com base no peso e condições.
-              </Text>
+              {/* Registro Manual */}
+              <View style={styles.card}>
+                <View style={styles.cardHeader}>
+                  <Ionicons name="create-outline" size={20} color="#EC4899" />
+                  <Text style={styles.cardTitle}>Registrar Serviço</Text>
+                </View>
 
-              <View style={styles.inputRow}>
-                <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>Peso Médio/Par (g)</Text>
-                  <TextInput 
-                    style={styles.input} 
-                    placeholder="Ex: 450" 
-                    value={pesoMedio} 
-                    onChangeText={setPesoMedio} 
-                    keyboardType="numeric"
-                    placeholderTextColor="#64748B"
-                  />
+                <Text style={styles.inputLabel}>Tipo de Serviço</Text>
+                <View style={styles.serviceOptions}>
+                    {['Limpeza', 'Proteção', 'Restauração'].map(opt => (
+                        <Pressable 
+                            key={opt} 
+                            style={[styles.serviceOption, tipoServico === opt && styles.serviceOptionActive]}
+                            onPress={() => setTipoServico(opt)}
+                        >
+                            <Text style={[styles.serviceOptionText, tipoServico === opt && styles.serviceOptionTextActive]}>{opt}</Text>
+                        </Pressable>
+                    ))}
                 </View>
-                <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>Temp. Estufa (°C)</Text>
-                  <TextInput 
-                    style={styles.input} 
-                    placeholder="Ex: 25" 
-                    value={temperatura} 
-                    onChangeText={setTemperatura} 
-                    keyboardType="numeric"
-                    placeholderTextColor="#64748B"
-                  />
+
+                <View style={styles.inputRow}>
+                    <View style={{flex: 1}}>
+                        <DarkInput 
+                            label="Produto Usado (ml)"
+                            value={qtdProdutoUsado}
+                            onChangeText={setQtdProdutoUsado}
+                            placeholder="0 ml"
+                            keyboardType="numeric"
+                        />
+                    </View>
+                    <View style={{flex: 1}}>
+                        <DarkInput 
+                            label="Custo Extra (R$)"
+                            value={custoServico}
+                            onChangeText={setCustoServico}
+                            placeholder="0.00"
+                            keyboardType="numeric"
+                        />
+                    </View>
                 </View>
+
+                <DarkButton 
+                    title="Salvar no Histórico" 
+                    onPress={handleRegistrar} 
+                    icon="save-outline"
+                    style={{marginTop: 10}}
+                />
               </View>
 
-              <Pressable 
-                style={({pressed}) => [styles.actionButton, pressed && styles.pressed]} 
-                onPress={handleCalcular}
-              >
-                <Text style={styles.actionButtonText}>Calcular Dosagem</Text>
-                <Ionicons name="flask-outline" size={20} color="#fff" />
-              </Pressable>
-            </View>
-            
-            {/* Resultados do Cálculo */}
-            {calculo && (
-              <View style={styles.resultCard}>
-                <View style={styles.resultHeader}>
-                  <Text style={styles.resultTitle}>Plano de Aplicação</Text>
-                  <View style={styles.resultBadge}>
-                    <Text style={styles.resultBadgeText}>Recomendado</Text>
-                  </View>
-                </View>
-
-                <View style={styles.resultGrid}>
-                  <View style={styles.resultItem}>
-                    <Text style={styles.resultLabel}>Peso Total</Text>
-                    <Text style={styles.resultValue}>{calculo.biomassa.toFixed(2)} kg</Text>
-                  </View>
-                  <View style={styles.resultItem}>
-                    <Text style={styles.resultLabel}>Taxa Aplicação</Text>
-                    <Text style={styles.resultValue}>{calculo.taxaRecomendada.toFixed(2)} %</Text>
-                  </View>
-                  <View style={styles.resultItem}>
-                    <Text style={styles.resultLabel}>Solução (ml)</Text>
-                    <Text style={[styles.resultValue, {color: '#EC4899'}]}>{calculo.racaoDiaria.toFixed(0)} ml</Text>
-                  </View>
-                  <View style={[styles.resultItem, { width: '100%' }]}>
-                    <Text style={styles.resultLabel}>Ciclo Recomendado</Text>
-                    <Text style={styles.resultValue}>{calculo.frequencia}</Text>
-                  </View>
-                </View>
+              {/* Histórico */}
+              <View style={styles.historyContainer}>
+                <Text style={styles.historyTitle}>Histórico do Drop</Text>
+                <FlatList 
+                  data={registros} 
+                  renderItem={renderRegistroItem} 
+                  keyExtractor={item => item.id}
+                  ListEmptyComponent={
+                    <Text style={styles.emptyText}>Nenhuma manutenção registrada.</Text>
+                  }
+                  scrollEnabled={false}
+                />
               </View>
-            )}
-
-            {/* Registro Manual */}
-            <View style={styles.card}>
-              <View style={styles.cardHeader}>
-                <Ionicons name="create-outline" size={24} color="#EC4899" />
-                <Text style={styles.cardTitle}>Registrar Manutenção</Text>
-              </View>
-
-              <View style={styles.inputRow}>
-                <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>Produto Usado (ml)</Text>
-                  <TextInput 
-                    style={styles.input} 
-                    placeholder="Qtd. Real" 
-                    value={qtdFornecida} 
-                    onChangeText={setQtdFornecida} 
-                    keyboardType="numeric"
-                    placeholderTextColor="#64748B"
-                  />
-                </View>
-                <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>Desperdício (ml)</Text>
-                  <TextInput 
-                    style={styles.input} 
-                    placeholder="Sobra/Perda" 
-                    value={sobras} 
-                    onChangeText={setSobras} 
-                    keyboardType="numeric"
-                    placeholderTextColor="#64748B"
-                  />
-                </View>
-              </View>
-
-              <Pressable 
-                style={({pressed}) => [styles.saveButton, pressed && styles.pressed]} 
-                onPress={handleRegistrar}
-              >
-                <Text style={styles.saveButtonText}>Confirmar Registro</Text>
-                <Ionicons name="checkmark-circle-outline" size={20} color="#fff" />
-              </Pressable>
-            </View>
-
-            {/* Histórico */}
-            <View style={styles.historyContainer}>
-              <Text style={styles.historyTitle}>Histórico de Cuidados</Text>
-              <FlatList 
-                data={registros} 
-                renderItem={renderRegistroItem} 
-                keyExtractor={item => item.id}
-                ListEmptyComponent={
-                  <Text style={styles.emptyText}>Nenhuma manutenção registrada.</Text>
-                }
-                scrollEnabled={false}
-              />
-            </View>
-          </>
-        )}
-        
-        <View style={{height: 40}} />
-      </ScrollView>
+            </>
+          )}
+          
+          <View style={{height: 40}} />
+        </ScrollView>
+      </KeyboardAvoidingView>
 
       {/* Modal de Seleção */}
       <Modal visible={isLoteModalVisible} onRequestClose={() => setIsLoteModalVisible(false)} transparent={true} animationType="fade">
@@ -342,7 +381,7 @@ export default function AlimentacaoScreen() {
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Selecione um Drop</Text>
-              <Pressable onPress={() => setIsLoteModalVisible(false)}>
+              <Pressable onPress={() => setIsLoteModalVisible(false)} style={styles.closeButton}>
                 <Ionicons name="close" size={24} color="#fff" />
               </Pressable>
             </View>
@@ -354,15 +393,54 @@ export default function AlimentacaoScreen() {
                   <View style={styles.modalIcon}>
                     <Ionicons name="cube-outline" size={20} color="#EC4899" />
                   </View>
-                  <View>
+                  <View style={{flex: 1}}>
                     <Text style={styles.modalItemText}>{item.nomeLote}</Text>
-                    <Text style={styles.modalItemSubtext}>{item.especie}</Text>
+                    <Text style={styles.modalItemSubtext}>
+                        {item.marca || 'Marca'} {item.modelo || item.especie}
+                    </Text>
                   </View>
-                  <Ionicons name="chevron-forward" size={18} color="#64748B" style={{marginLeft: 'auto'}} />
+                  <Ionicons name="chevron-forward" size={20} color="#64748B" />
                 </Pressable>
               )} 
               ListEmptyComponent={<Text style={styles.emptyText}>Nenhum drop ativo.</Text>}
             />
+          </View>
+        </View>
+      </Modal>
+
+      {/* Modal de Exclusão */}
+      <Modal visible={isDeleteModalVisible} transparent animationType="fade" onRequestClose={() => setIsDeleteModalVisible(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.deleteModalContent}>
+            <View style={styles.deleteHeader}>
+              <Ionicons name="trash-outline" size={32} color="#EF4444" />
+              <Text style={styles.deleteTitle}>Excluir Registro</Text>
+            </View>
+            <Text style={styles.deleteText}>
+              Confirme a senha administrativa para excluir este registro de manutenção.
+            </Text>
+            <DarkInput 
+              label="Senha Admin"
+              value={passwordInput}
+              onChangeText={setPasswordInput}
+              secureTextEntry
+              placeholder="Senha"
+              style={{marginBottom: 20}}
+            />
+            <View style={styles.deleteActions}>
+              <DarkButton 
+                title="Cancelar" 
+                onPress={() => setIsDeleteModalVisible(false)} 
+                variant="secondary"
+                style={{flex: 1}}
+              />
+              <DarkButton 
+                title="Excluir" 
+                onPress={handleDeleteRecord} 
+                variant="danger"
+                style={{flex: 1}}
+              />
+            </View>
           </View>
         </View>
       </Modal>
@@ -375,6 +453,8 @@ const styles = StyleSheet.create({
   overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(10, 15, 30, 0.92)' },
   container: { flex: 1, paddingHorizontal: 20, paddingTop: StatusBar.currentHeight || 40 },
   
+  loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0A0F1E' },
+  
   header: { marginBottom: 24, marginTop: 20 },
   title: { fontSize: 28, fontWeight: "900", color: "#fff", letterSpacing: 0.5 },
   subtitle: { fontSize: 14, color: "#EC4899", fontWeight: "600", letterSpacing: 1, textTransform: 'uppercase' },
@@ -385,89 +465,29 @@ const styles = StyleSheet.create({
     padding: 20, 
     borderRadius: 16, 
     marginBottom: 16, 
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)'
+    borderWidth: 1, 
+    borderColor: 'rgba(255,255,255,0.05)' 
   },
   cardHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 12, gap: 10 },
-  cardTitle: { fontSize: 18, fontWeight: "700", color: '#fff' },
-  cardDescription: { fontSize: 13, color: '#94A3B8', marginBottom: 20, lineHeight: 20 },
+  cardTitle: { fontSize: 16, fontWeight: "700", color: '#fff' },
+  cardDescription: { fontSize: 12, color: '#94A3B8', marginBottom: 16, lineHeight: 18 },
 
-  // Inputs
-  inputRow: { flexDirection: 'row', gap: 12, marginBottom: 20 },
-  inputGroup: { flex: 1 },
-  inputLabel: { fontSize: 12, color: '#94A3B8', marginBottom: 8, fontWeight: '600' },
-  input: { 
-    backgroundColor: '#0F172A', 
-    borderRadius: 12, 
-    padding: 14, 
-    fontSize: 16, 
-    color: '#fff', 
-    borderWidth: 1, 
-    borderColor: '#334155' 
-  },
+  inputRow: { flexDirection: 'row', gap: 12, marginBottom: 16, alignItems: 'flex-end' },
+  inputGroup: { flex: 1, marginBottom: 16 },
+  inputLabel: { fontSize: 12, color: '#94A3B8', marginBottom: 8, fontWeight: '600', marginLeft: 4 },
 
-  // Buttons
-  selectButton: { 
-    flexDirection: 'row', 
-    alignItems: 'center', 
-    justifyContent: 'space-between', 
-    backgroundColor: '#1E293B', 
-    borderRadius: 16, 
-    padding: 16, 
-    marginBottom: 24,
-    borderWidth: 1,
-    borderColor: '#EC4899'
-  },
-  selectButtonContent: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  selectIconBox: { 
-    width: 40, height: 40, borderRadius: 12, 
-    backgroundColor: 'rgba(236, 72, 153, 0.15)', 
-    justifyContent: 'center', alignItems: 'center' 
-  },
-  selectLabel: { fontSize: 11, color: '#94A3B8', fontWeight: '600', textTransform: 'uppercase' },
-  selectButtonText: { fontSize: 16, color: '#fff', fontWeight: '700' },
-
-  actionButton: { 
-    backgroundColor: 'rgba(236, 72, 153, 0.15)', 
-    padding: 16, 
-    borderRadius: 12, 
-    alignItems: 'center',
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 8,
-    borderWidth: 1,
-    borderColor: '#EC4899'
-  },
-  actionButtonText: { color: '#EC4899', fontWeight: '700', fontSize: 15 },
-
-  saveButton: { 
-    backgroundColor: '#EC4899', 
-    padding: 16, 
-    borderRadius: 12, 
-    alignItems: 'center',
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 8
-  },
-  saveButtonText: { color: '#fff', fontWeight: '700', fontSize: 15 },
+  // Service Options
+  serviceOptions: { flexDirection: 'row', gap: 8, marginBottom: 16, flexWrap: 'wrap' },
+  serviceOption: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, backgroundColor: '#0F172A', borderWidth: 1, borderColor: '#334155' },
+  serviceOptionActive: { backgroundColor: '#EC4899', borderColor: '#EC4899' },
+  serviceOptionText: { color: '#94A3B8', fontSize: 12, fontWeight: '600' },
+  serviceOptionTextActive: { color: '#fff' },
 
   // Results
-  resultCard: {
-    backgroundColor: 'rgba(236, 72, 153, 0.1)',
-    borderRadius: 16,
-    padding: 20,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(236, 72, 153, 0.3)',
-  },
-  resultHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 16 },
-  resultTitle: { fontSize: 16, fontWeight: '700', color: '#fff' },
-  resultBadge: { backgroundColor: '#EC4899', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
-  resultBadgeText: { fontSize: 10, color: '#fff', fontWeight: 'bold' },
-  resultGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  resultItem: { width: '48%', backgroundColor: '#0F172A', padding: 12, borderRadius: 12 },
-  resultLabel: { fontSize: 11, color: '#94A3B8', marginBottom: 4 },
-  resultValue: { fontSize: 16, fontWeight: '700', color: '#fff' },
+  resultContainer: { backgroundColor: 'rgba(236, 72, 153, 0.1)', padding: 12, borderRadius: 12, gap: 8 },
+  resultRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  resultLabel: { color: '#EC4899', fontSize: 12, fontWeight: '600' },
+  resultValue: { color: '#fff', fontSize: 12, fontWeight: '700' },
 
   // List
   historyContainer: { marginTop: 10 },
@@ -476,44 +496,56 @@ const styles = StyleSheet.create({
     backgroundColor: '#1E293B', 
     padding: 16, 
     borderRadius: 12, 
-    marginBottom: 10,
-    borderLeftWidth: 4,
-    borderLeftColor: '#EC4899'
+    marginBottom: 10, 
+    borderLeftWidth: 4, 
+    borderLeftColor: '#EC4899' 
   },
-  listItemHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 },
+  listItemHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
   dateContainer: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  listItemDate: { fontSize: 14, fontWeight: '600', color: '#fff' },
+  listItemDate: { fontSize: 12, fontWeight: '600', color: '#94A3B8' },
   listItemTime: { fontSize: 12, color: '#64748B' },
+  deleteIconBtn: { padding: 4 },
+  listMainInfo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+  serviceTitle: { fontSize: 16, fontWeight: '700', color: '#fff' },
+  levelBadge: { backgroundColor: 'rgba(255,255,255,0.1)', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 4 },
+  levelText: { fontSize: 10, color: '#E2E8F0' },
   listDetailsRow: { flexDirection: 'row', gap: 12 },
   detailBadge: { 
     backgroundColor: '#0F172A', 
     paddingHorizontal: 10, 
     paddingVertical: 6, 
-    borderRadius: 8,
-    flexDirection: 'row',
-    gap: 6
+    borderRadius: 8, 
+    flexDirection: 'row', 
+    gap: 6, 
+    alignItems: 'center' 
   },
-  wasteBadge: { backgroundColor: 'rgba(239, 68, 68, 0.1)' },
-  detailLabel: { fontSize: 12, color: '#94A3B8' },
   detailValue: { fontSize: 12, color: '#fff', fontWeight: '700' },
   emptyText: { textAlign: 'center', marginTop: 20, color: '#64748B' },
 
-  // Modal
-  modalOverlay: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.8)' },
-  modalContent: { backgroundColor: '#1E293B', padding: 20, borderRadius: 16, width: '90%', maxHeight: '80%', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
+  // Modal Styles
+  modalOverlay: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.8)', padding: 20 },
+  modalContent: { backgroundColor: '#1E293B', width: '90%', maxHeight: '80%', borderRadius: 16, padding: 20, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
   modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
-  modalTitle: { fontSize: 20, fontWeight: 'bold', color: '#fff' },
+  modalTitle: { fontSize: 18, fontWeight: 'bold', color: '#fff' },
+  closeButton: { padding: 4 },
   modalItem: { 
     paddingVertical: 16, 
     borderBottomWidth: 1, 
-    borderBottomColor: 'rgba(255,255,255,0.05)',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12
+    borderBottomColor: 'rgba(255,255,255,0.05)', 
+    flexDirection: 'row', 
+    alignItems: 'center', 
+    gap: 12 
   },
-  modalIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: 'rgba(236, 72, 153, 0.1)', justifyContent: 'center', alignItems: 'center' },
-  modalItemText: { fontSize: 16, color: '#fff', fontWeight: '600' },
-  modalItemSubtext: { fontSize: 13, color: '#94A3B8' },
+  modalIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: 'rgba(236, 72, 153, 0.15)', justifyContent: 'center', alignItems: 'center' },
+  modalItemText: { fontSize: 15, color: '#fff', fontWeight: '600' },
+  modalItemSubtext: { fontSize: 12, color: '#94A3B8' },
   
+  // Delete Modal Styles
+  deleteModalContent: { width: '100%', maxWidth: 400, backgroundColor: '#1E293B', borderRadius: 20, padding: 24, alignItems: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
+  deleteHeader: { alignItems: 'center', marginBottom: 16 },
+  deleteTitle: { fontSize: 18, fontWeight: 'bold', color: '#fff', marginTop: 8 },
+  deleteText: { color: '#94A3B8', textAlign: 'center', marginBottom: 20 },
+  deleteActions: { flexDirection: 'row', gap: 12, width: '100%' },
+
   pressed: { opacity: 0.8, transform: [{scale: 0.98}] },
 });

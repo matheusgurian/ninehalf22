@@ -1,10 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
-import { onValue, push, ref, remove, set, update } from "firebase/database";
-import React, { memo, useEffect, useState } from "react";
+import { get, onValue, push, ref, remove, set, update } from "firebase/database";
+import { memo, useEffect, useRef, useState } from "react";
 import {
   Alert,
   Animated,
-  Dimensions,
   FlatList,
   ImageBackground,
   KeyboardAvoidingView,
@@ -16,139 +15,126 @@ import {
   StatusBar,
   StyleSheet,
   Text,
-  TextInput,
-  View,
+  Vibration,
+  View
 } from "react-native";
-import { Peixe } from "../../app/(tabs)";
+// CORREÇÃO: Importando tipos do arquivo global para evitar dependência circular
+import { DarkButton, DarkInput } from "../components/common/DarkUI";
+import { useCart } from '../context/CartContext';
 import { auth, database } from "../services/connectionFirebase";
+import { Lote, Peixe } from "../types/global";
 
-const { width } = Dimensions.get('window');
 const ADMIN_PASSWORD = 'admin123';
 
+// --- TIPOS ---
+export type SneakerProduct = Peixe & {
+  modelo?: string;
+  marca?: string;
+  cor?: string;
+  tamanho?: string;
+  preco?: string;
+};
+
 type FormState = {
-  nomePopular: string;
-  nomeCientifico: string;
-  familia: string;
-  temperaturaIdeal: string;
-  phIdeal: string;
+  modelo: string;
+  marca: string;
+  cor: string;
+  tamanho: string;
+  preco: string;
   observacoes: string;
 };
 
-type PeixeFormProps = {
+type SneakerFormProps = {
   formState: FormState;
   onFormChange: (field: keyof FormState, value: string) => void;
 };
 
-// COMPONENTE DO FORMULÁRIO
-const PeixeForm = memo(({ formState, onFormChange }: PeixeFormProps) => {
+// --- COMPONENTES AUXILIARES ---
+const SneakerForm = memo(({ formState, onFormChange }: SneakerFormProps) => {
   return (
     <View style={styles.formContainer}>
-      <View style={styles.inputWrapper}>
-        <Text style={styles.inputLabel}>Modelo (Silhueta) *</Text>
-        <View style={styles.inputWithIcon}>
-          <Ionicons name="footsteps-outline" size={20} color="#0EA5E9" style={styles.inputIcon} />
-          <TextInput 
-            style={styles.input} 
-            placeholder="Ex: Air Jordan 1 High" 
-            value={formState.nomePopular} 
-            onChangeText={v => onFormChange('nomePopular', v)}
-            placeholderTextColor="#64748B"
-          />
-        </View>
-      </View>
-      
-      <View style={styles.inputWrapper}>
-        <Text style={styles.inputLabel}>Colorway (Cor)</Text>
-        <View style={styles.inputWithIcon}>
-          <Ionicons name="color-palette-outline" size={20} color="#8B5CF6" style={styles.inputIcon} />
-          <TextInput 
-            style={styles.input} 
-            placeholder="Ex: Chicago / Lost & Found" 
-            value={formState.nomeCientifico} 
-            onChangeText={v => onFormChange('nomeCientifico', v)}
-            placeholderTextColor="#64748B"
-          />
-        </View>
-      </View>
-      
-      <View style={styles.inputWrapper}>
-        <Text style={styles.inputLabel}>Marca</Text>
-        <View style={styles.inputWithIcon}>
-          <Ionicons name="pricetag-outline" size={20} color="#F59E0B" style={styles.inputIcon} />
-          <TextInput 
-            style={styles.input} 
-            placeholder="Ex: Nike, Adidas, Yeezy" 
-            value={formState.familia} 
-            onChangeText={v => onFormChange('familia', v)}
-            placeholderTextColor="#64748B"
-          />
-        </View>
-      </View>
+      <DarkInput
+        label="Marca (Brand) *"
+        value={formState.marca}
+        onChangeText={v => onFormChange('marca', v)}
+        placeholder="Ex: Nike, Adidas, Jordan"
+        icon="pricetag-outline"
+      />
 
-      <View style={styles.conditionsRow}>
-        <View style={[styles.inputWrapper, { flex: 1 }]}>
-          <Text style={styles.inputLabel}>Grade (Tamanhos)</Text>
-          <View style={styles.inputWithIcon}>
-            <Ionicons name="resize-outline" size={20} color="#10B981" style={styles.inputIcon} />
-            <TextInput 
-              style={styles.input} 
-              placeholder="Ex: 38-44" 
-              value={formState.temperaturaIdeal} 
-              onChangeText={v => onFormChange('temperaturaIdeal', v)}
-              placeholderTextColor="#64748B"
-            />
-          </View>
+      <DarkInput
+        label="Modelo (Model) *"
+        value={formState.modelo}
+        onChangeText={v => onFormChange('modelo', v)}
+        placeholder="Ex: Air Jordan 1 High"
+        icon="footsteps-outline"
+      />
+      
+      <DarkInput
+        label="Cor (Colorway)"
+        value={formState.cor}
+        onChangeText={v => onFormChange('cor', v)}
+        placeholder="Ex: Chicago / Lost & Found"
+        icon="color-palette-outline"
+      />
+
+      <View style={styles.rowInputs}>
+        <View style={{ flex: 1, marginRight: 8 }}>
+          <DarkInput
+            label="Grade (Sizes)"
+            value={formState.tamanho}
+            onChangeText={v => onFormChange('tamanho', v)}
+            placeholder="Ex: 38-44"
+            icon="resize-outline"
+          />
         </View>
         
-        <View style={[styles.inputWrapper, { flex: 1 }]}>
-          <Text style={styles.inputLabel}>Preço Base (R$)</Text>
-          <View style={styles.inputWithIcon}>
-            <Ionicons name="cash-outline" size={20} color="#10B981" style={styles.inputIcon} />
-            <TextInput 
-              style={styles.input} 
-              placeholder="0.00" 
-              value={formState.phIdeal} 
-              onChangeText={v => onFormChange('phIdeal', v)}
-              placeholderTextColor="#64748B"
-              keyboardType="numeric"
-            />
-          </View>
-        </View>
-      </View>
-
-      <View style={styles.inputWrapper}>
-        <Text style={styles.inputLabel}>Detalhes do Modelo</Text>
-        <View style={styles.inputWithIcon}>
-          <Ionicons name="document-text-outline" size={20} color="#64748B" style={styles.inputIcon} />
-          <TextInput 
-            style={[styles.input, styles.textArea]} 
-            placeholder="Materiais, ano de lançamento, collab..." 
-            value={formState.observacoes} 
-            onChangeText={v => onFormChange('observacoes', v)}
-            placeholderTextColor="#64748B"
-            multiline
-            numberOfLines={4}
-            textAlignVertical="top"
+        <View style={{ flex: 1, marginLeft: 8 }}>
+          <DarkInput
+            label="Preço (R$)"
+            value={formState.preco}
+            onChangeText={v => onFormChange('preco', v)}
+            placeholder="0.00"
+            keyboardType="numeric"
+            icon="cash-outline"
           />
         </View>
       </View>
+
+      <DarkInput
+        label="Detalhes Técnicos"
+        value={formState.observacoes}
+        onChangeText={v => onFormChange('observacoes', v)}
+        placeholder="Materiais, SKU, ano de lançamento..."
+        multiline
+        numberOfLines={3}
+        icon="document-text-outline"
+      />
     </View>
   );
 });
 
-// TELA PRINCIPAL
+// --- TELA PRINCIPAL ---
 export default function PeixesScreen() {
-  const [peixes, setPeixes] = useState<Peixe[]>([]);
+  const [products, setProducts] = useState<SneakerProduct[]>([]);
   const user = auth.currentUser;
-  const [fadeAnim] = useState(new Animated.Value(0));
+  const fadeAnim = useRef(new Animated.Value(0)).current;
+  
+  // Hook do Carrinho
+  const { addToCart, cart, removeFromCart, updateQuantity, cartTotal, cartCount, clearCart } = useCart();
 
+  // Modais
   const [isAddOrEditModalVisible, setIsAddOrEditModalVisible] = useState(false);
   const [isDeleteModalVisible, setIsDeleteModalVisible] = useState(false);
-  const [currentPeixe, setCurrentPeixe] = useState<Peixe | null>(null);
+  const [isCartVisible, setIsCartVisible] = useState(false);
+
+  // Estados de Dados
+  const [currentProduct, setCurrentProduct] = useState<SneakerProduct | null>(null);
   const [passwordInput, setPasswordInput] = useState('');
+  const [isCheckingOut, setIsCheckingOut] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  
   const [formState, setFormState] = useState<FormState>({
-    nomePopular: '', nomeCientifico: '', familia: '',
-    temperaturaIdeal: '', phIdeal: '', observacoes: '',
+    modelo: '', marca: '', cor: '', tamanho: '', preco: '', observacoes: '',
   });
 
   useEffect(() => {
@@ -156,98 +142,194 @@ export default function PeixesScreen() {
     const peixesRef = ref(database, `users/${user.uid}/peixes`);
     const unsubscribe = onValue(peixesRef, (snapshot) => {
       const data = snapshot.val();
-      setPeixes(data ? Object.keys(data).map(k => ({ id: k, ...data[k] })) : []);
-      
-      Animated.timing(fadeAnim, {
-        toValue: 1,
-        duration: 600,
-        useNativeDriver: true,
-      }).start();
+      const loadedProducts: SneakerProduct[] = data ? Object.keys(data).map(k => ({ id: k, ...data[k] })) : [];
+      setProducts(loadedProducts);
+      Animated.timing(fadeAnim, { toValue: 1, duration: 600, useNativeDriver: true }).start();
     });
     return unsubscribe;
-  }, [user, fadeAnim]);
+  }, [user]);
 
-  const openAddModal = () => {
-    setCurrentPeixe(null);
-    setFormState({
-      nomePopular: '', nomeCientifico: '', familia: '',
-      temperaturaIdeal: '', phIdeal: '', observacoes: '',
-    });
-    setIsAddOrEditModalVisible(true);
-  };
-  
-  const openEditModal = (peixe: Peixe) => {
-    setCurrentPeixe(peixe);
-    setFormState({
-      nomePopular: peixe.nomePopular,
-      nomeCientifico: peixe.nomeCientifico,
-      familia: peixe.familia,
-      temperaturaIdeal: peixe.temperaturaIdeal,
-      phIdeal: peixe.phIdeal,
-      observacoes: peixe.observacoes || '',
-    });
-    setIsAddOrEditModalVisible(true);
-  };
-  
-  const openDeleteModal = (peixe: Peixe) => {
-    setCurrentPeixe(peixe);
-    setIsDeleteModalVisible(true);
-  };
+  // --- HANDLERS ---
 
   const handleFormChange = (field: keyof FormState, value: string) => {
     setFormState(prev => ({ ...prev, [field]: value }));
   };
+
+  const handleAddToCart = (item: SneakerProduct) => {
+    const preco = Number((item.preco || item.phIdeal || '0').toString().replace(',', '.'));
+    
+    addToCart({
+      id: item.id,
+      modelo: item.modelo || item.nomePopular,
+      marca: item.marca || item.familia,
+      cor: item.cor || item.nomeCientifico,
+      tamanho: item.tamanho || item.temperaturaIdeal,
+      preco: isNaN(preco) ? 0 : preco,
+      imagem: 'sneaker_placeholder' 
+    });
+    
+    if (Platform.OS !== 'web') Vibration.vibrate(50);
+    Alert.alert("Sucesso", "Item adicionado ao carrinho!");
+  };
+
+  const handleCheckout = async () => {
+    if (cart.length === 0) return;
+    if (!user) return;
+    setIsCheckingOut(true);
+
+    try {
+      // 1. Buscar Lotes Atuais (Estoque) para baixa
+      const lotsSnapshot = await get(ref(database, `users/${user.uid}/lots`));
+      const lotsData = lotsSnapshot.val() || {};
+      // Cast com tipo global Lote
+      const lotsList = Object.keys(lotsData).map(k => ({ id: k, ...lotsData[k] })) as Lote[];
+
+      // 2. Processar Itens do Carrinho e Preparar Atualizações
+      const updates: Record<string, any> = {};
+      let itemsUpdated = 0;
+
+      cart.forEach(cartItem => {
+        const matchingLot = lotsList.find(l => 
+          (l.productId === cartItem.id || l.especie === cartItem.modelo) && 
+          l.status === 'ativo' && 
+          Number(l.quantidade) >= cartItem.quantidade
+        );
+
+        if (matchingLot) {
+          const newQty = Number(matchingLot.quantidade) - cartItem.quantidade;
+          const newStatus = newQty <= 0 ? 'colhido' : 'ativo';
+          
+          updates[`users/${user.uid}/lots/${matchingLot.id}/quantidade`] = newQty;
+          updates[`users/${user.uid}/lots/${matchingLot.id}/status`] = newStatus;
+          updates[`users/${user.uid}/lots/${matchingLot.id}/updatedAt`] = new Date().toISOString();
+          itemsUpdated++;
+        }
+      });
+
+      if (Object.keys(updates).length > 0) {
+        await update(ref(database), updates);
+      }
+
+      // 3. Criar Pedido
+      const orderRef = push(ref(database, `users/${user.uid}/orders`));
+      const resumoProdutos = cart.map(i => `${i.quantidade}x ${i.modelo}`).join(', ');
+      
+      await set(orderRef, {
+        cliente: "Venda App (Carrinho)",
+        produto: resumoProdutos,
+        quantidade: cartCount,
+        valor: cartTotal,
+        dataEntrega: new Date().toLocaleDateString('pt-BR'),
+        status: 'pendente',
+        prioridade: 'media',
+        timestamp: Date.now(),
+        createdAt: new Date().toISOString(),
+        items: cart,
+        stockUpdated: itemsUpdated > 0
+      });
+
+      clearCart();
+      setIsCartVisible(false);
+      
+      const msg = itemsUpdated > 0 
+        ? "Compra realizada e estoque atualizado!" 
+        : "Compra realizada! (Nenhum lote correspondente encontrado para baixa)";
+        
+      Alert.alert("Pedido Realizado", msg);
+
+    } catch (error) {
+      console.error(error);
+      Alert.alert("Erro", "Não foi possível finalizar a compra.");
+    } finally {
+      setIsCheckingOut(false);
+    }
+  };
+
+  // --- CRUD HANDLERS ---
+  const openAddModal = () => {
+    setCurrentProduct(null);
+    setFormState({ modelo: '', marca: '', cor: '', tamanho: '', preco: '', observacoes: '' });
+    setIsAddOrEditModalVisible(true);
+  };
   
-  const handleAddOrUpdatePeixe = async () => {
-    if (!formState.nomePopular.trim()) {
-      return Alert.alert("Atenção", "O nome do modelo é obrigatório.");
+  const openEditModal = (product: SneakerProduct) => {
+    setCurrentProduct(product);
+    setFormState({
+      modelo: product.modelo || product.nomePopular || '',
+      marca: product.marca || product.familia || '',
+      cor: product.cor || product.nomeCientifico || '',
+      tamanho: product.tamanho || product.temperaturaIdeal || '',
+      preco: product.preco || product.phIdeal || '',
+      observacoes: product.observacoes || '',
+    });
+    setIsAddOrEditModalVisible(true);
+  };
+  
+  const handleAddOrUpdateProduct = async () => {
+    if (!formState.modelo.trim() || !formState.marca.trim()) {
+      return Alert.alert("Atenção", "Marca e Modelo são obrigatórios.");
     }
     if (!user) return;
 
+    setIsSaving(true);
+    const productData = {
+      ...formState,
+      nomePopular: formState.modelo, 
+      familia: formState.marca,
+      nomeCientifico: formState.cor,
+      temperaturaIdeal: formState.tamanho,
+      phIdeal: formState.preco,
+      updatedAt: new Date().toISOString()
+    };
+
     try {
-      if (currentPeixe) {
-        await update(ref(database, `users/${user.uid}/peixes/${currentPeixe.id}`), formState);
-        Alert.alert("Sucesso", "Modelo atualizado!");
+      if (currentProduct) {
+        await update(ref(database, `users/${user.uid}/peixes/${currentProduct.id}`), productData);
+        Alert.alert("Sucesso", "Produto atualizado!");
       } else {
-        await set(push(ref(database, `users/${user.uid}/peixes`)), formState);
-        Alert.alert("Sucesso", "Modelo adicionado ao catálogo!");
+        const newRef = push(ref(database, `users/${user.uid}/peixes`));
+        await set(newRef, { ...productData, createdAt: new Date().toISOString() });
+        Alert.alert("Sucesso", "Produto cadastrado!");
       }
       setIsAddOrEditModalVisible(false);
     } catch (error) { 
-      Alert.alert("Erro", "Não foi possível salvar o modelo."); 
+      Alert.alert("Erro", "Falha ao salvar."); 
+    } finally {
+      setIsSaving(false);
     }
   };
 
-  const handleDeletePeixe = async () => {
-    if (passwordInput !== ADMIN_PASSWORD) {
-      return Alert.alert("Falha", "Senha administrativa incorreta.");
-    }
-    if (!user || !currentPeixe) return;
+  const handleDeleteProduct = async () => {
+    if (passwordInput !== ADMIN_PASSWORD) return Alert.alert("Falha", "Senha incorreta.");
+    if (!user || !currentProduct) return;
     try {
-      await remove(ref(database, `users/${user.uid}/peixes/${currentPeixe.id}`));
-      Alert.alert("Sucesso", "Modelo removido do catálogo.");
+      await remove(ref(database, `users/${user.uid}/peixes/${currentProduct.id}`));
       setIsDeleteModalVisible(false);
       setPasswordInput('');
-    } catch (error) { 
-      Alert.alert("Erro", "Não foi possível excluir."); 
+    } catch { 
+      Alert.alert("Erro", "Falha ao excluir."); 
     }
   };
 
-  const PeixeCard = ({ item }: { item: Peixe }) => (
+  const ProductCard = ({ item }: { item: SneakerProduct }) => (
     <View style={styles.peixeCard}>
       <View style={styles.cardHeader}>
         <View style={styles.cardIcon}>
           <Ionicons name="footsteps" size={24} color="#fff" />
         </View>
         <View style={styles.cardTitleContainer}>
-          <Text style={styles.cardTitle}>{item.nomePopular}</Text>
-          {item.nomeCientifico ? (
-            <Text style={styles.cardSubtitle}>{item.nomeCientifico}</Text>
-          ) : null}
+          <Text style={styles.cardBrand}>{item.marca || item.familia || 'BRAND'}</Text>
+          <Text style={styles.cardTitle}>{item.modelo || item.nomePopular}</Text>
+          {!!(item.cor || item.nomeCientifico) && (
+            <Text style={styles.cardSubtitle}>{item.cor || item.nomeCientifico}</Text>
+          )}
         </View>
-        <View style={styles.brandBadge}>
-            <Text style={styles.brandBadgeText}>{item.familia || 'GERAL'}</Text>
-        </View>
+        <Pressable 
+          style={({ pressed }) => [styles.cartButton, pressed && styles.pressed]}
+          onPress={() => handleAddToCart(item)}
+        >
+            <Ionicons name="add" size={24} color="#fff" />
+        </Pressable>
       </View>
       
       <View style={styles.cardDivider} />
@@ -256,40 +338,26 @@ export default function PeixesScreen() {
         <View style={styles.detailRow}>
           <View style={styles.detailItem}>
             <Ionicons name="resize-outline" size={14} color="#64748B" />
-            <Text style={styles.detailLabel}>Grade:</Text>
-            <Text style={styles.detailValue}>{item.temperaturaIdeal || 'N/A'}</Text>
+            <Text style={styles.detailLabel}>Size:</Text>
+            <Text style={styles.detailValue}>{item.tamanho || item.temperaturaIdeal || 'N/A'}</Text>
           </View>
-          
           <View style={styles.detailItem}>
             <Ionicons name="cash-outline" size={14} color="#10B981" />
-            <Text style={styles.detailLabel}>Ref:</Text>
-            <Text style={[styles.detailValue, {color: '#10B981'}]}>R$ {item.phIdeal || '0.00'}</Text>
+            <Text style={styles.detailLabel}>Price:</Text>
+            <Text style={[styles.detailValue, {color: '#10B981'}]}>
+              R$ {item.preco || item.phIdeal || '0.00'}
+            </Text>
           </View>
         </View>
-        
-        {item.observacoes ? (
-          <View style={styles.observacoesContainer}>
-            <Text style={styles.observacoesLabel}>DETALHES</Text>
-            <Text style={styles.observacoesText} numberOfLines={2}>{item.observacoes}</Text>
-          </View>
-        ) : null}
       </View>
       
       <View style={styles.cardActions}>
-        <Pressable 
-          style={({ pressed }) => [styles.editButton, pressed && styles.pressed]} 
-          onPress={() => openEditModal(item)}
-        >
+        <Pressable style={[styles.editButton]} onPress={() => openEditModal(item)}>
           <Ionicons name="create-outline" size={16} color="#F59E0B" />
           <Text style={styles.editButtonText}>Editar</Text>
         </Pressable>
-        
         <View style={styles.actionDivider} />
-
-        <Pressable 
-          style={({ pressed }) => [styles.deleteButton, pressed && styles.pressed]} 
-          onPress={() => openDeleteModal(item)}
-        >
+        <Pressable style={[styles.deleteButton]} onPress={() => { setCurrentProduct(item); setIsDeleteModalVisible(true); }}>
           <Ionicons name="trash-outline" size={16} color="#EF4444" />
           <Text style={styles.deleteButtonText}>Excluir</Text>
         </Pressable>
@@ -297,7 +365,7 @@ export default function PeixesScreen() {
     </View>
   );
 
-  const renderItem: ListRenderItem<Peixe> = ({ item }) => <PeixeCard item={item} />;
+  const renderItem: ListRenderItem<SneakerProduct> = ({ item }) => <ProductCard item={item} />;
 
   return (
     <ImageBackground 
@@ -312,612 +380,234 @@ export default function PeixesScreen() {
         <View style={styles.header}>
           <View>
             <Text style={styles.title}>Catálogo</Text>
-            <Text style={styles.subtitle}>
-              {peixes.length} {peixes.length === 1 ? 'modelo cadastrado' : 'modelos cadastrados'}
-            </Text>
+            <Text style={styles.subtitle}>{products.length} modelos disponíveis</Text>
           </View>
-          <Pressable 
-            style={({ pressed }) => [styles.addButton, pressed && styles.pressed]} 
-            onPress={openAddModal}
-          >
-            <Ionicons name="add" size={24} color="#fff" />
-          </Pressable>
-        </View>
-
-        {peixes.length === 0 ? (
-          <View style={styles.emptyState}>
-            <View style={styles.emptyIconContainer}>
-              <Ionicons name="pricetags-outline" size={56} color="rgba(255,255,255,0.2)" />
-            </View>
-            <Text style={styles.emptyTitle}>Catálogo vazio</Text>
-            <Text style={styles.emptyText}>
-              Cadastre os modelos de sneakers que você trabalha.
-            </Text>
-            <Pressable 
-                style={styles.emptyButton} 
-                onPress={openAddModal}
-            >
-                <Text style={styles.emptyButtonText}>Adicionar Modelo</Text>
+          
+          <View style={styles.headerActions}>
+            <Pressable style={styles.iconButton} onPress={openAddModal}>
+              <Ionicons name="add" size={24} color="#fff" />
+            </Pressable>
+            <Pressable style={styles.cartHeaderButton} onPress={() => setIsCartVisible(true)}>
+              <Ionicons name="cart" size={24} color="#fff" />
+              {cartCount > 0 && (
+                <View style={styles.badge}>
+                  <Text style={styles.badgeText}>{cartCount}</Text>
+                </View>
+              )}
             </Pressable>
           </View>
-        ) : (
-          <FlatList 
-            data={peixes} 
-            renderItem={renderItem} 
-            keyExtractor={item => item.id}
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.listContainer}
-          />
-        )}
+        </View>
+
+        <FlatList 
+          data={products} 
+          renderItem={renderItem} 
+          keyExtractor={item => item.id}
+          contentContainerStyle={styles.listContainer}
+          ListEmptyComponent={
+            <View style={styles.emptyState}>
+              <Ionicons name="pricetags-outline" size={56} color="rgba(255,255,255,0.2)" />
+              <Text style={styles.emptyText}>Nenhum produto cadastrado.</Text>
+            </View>
+          }
+        />
       </Animated.View>
 
-      {/* MODAL ADICIONAR/EDITAR */}
-      <Modal 
-        visible={isAddOrEditModalVisible} 
-        onRequestClose={() => setIsAddOrEditModalVisible(false)} 
-        animationType="slide"
-      >
-        <View style={styles.modalBackground}>
-          <KeyboardAvoidingView 
-            behavior={Platform.OS === "ios" ? "padding" : "height"} 
-            style={{ flex: 1 }}
-          >
-            <ScrollView 
-              style={styles.modalContainer}
-              contentContainerStyle={styles.modalScrollContent}
-            >
-              <View style={styles.modalHeader}>
-                <View>
-                  <Text style={styles.modalTitle}>
-                    {currentPeixe ? 'Editar Modelo' : 'Novo Modelo'}
-                  </Text>
-                  <Text style={styles.modalSubtitle}>
-                    {currentPeixe ? 'Atualize os dados do sneaker' : 'Preencha os detalhes do produto'}
-                  </Text>
-                </View>
-                <Pressable 
-                  style={styles.closeButton} 
-                  onPress={() => setIsAddOrEditModalVisible(false)}
-                >
-                  <Ionicons name="close" size={24} color="#fff" />
-                </Pressable>
-              </View>
+      {/* MODAL CARRINHO */}
+      <Modal visible={isCartVisible} animationType="slide" transparent>
+        <View style={styles.cartModalOverlay}>
+          <View style={styles.cartModalContent}>
+            <View style={styles.cartHeader}>
+              <Text style={styles.cartTitle}>Seu Carrinho</Text>
+              <Pressable onPress={() => setIsCartVisible(false)}>
+                <Ionicons name="close" size={24} color="#64748B" />
+              </Pressable>
+            </View>
 
-              <View style={styles.modalCard}>
-                <PeixeForm formState={formState} onFormChange={handleFormChange} />
-                
-                <View style={styles.modalButtons}>
-                  <Pressable 
-                    style={({ pressed }) => [styles.cancelButton, pressed && styles.pressed]} 
-                    onPress={() => setIsAddOrEditModalVisible(false)}
-                  >
-                    <Text style={styles.cancelButtonText}>Cancelar</Text>
-                  </Pressable>
-                  
-                  <Pressable 
-                    style={({ pressed }) => [styles.saveButton, pressed && styles.pressed]} 
-                    onPress={handleAddOrUpdatePeixe}
-                  >
-                    <Ionicons name="checkmark-circle-outline" size={20} color="#fff" />
-                    <Text style={styles.saveButtonText}>
-                      {currentPeixe ? 'Salvar' : 'Cadastrar'}
-                    </Text>
+            <FlatList
+              data={cart}
+              keyExtractor={item => item.id}
+              contentContainerStyle={{padding: 20}}
+              ListEmptyComponent={<Text style={styles.emptyCartText}>Seu carrinho está vazio.</Text>}
+              renderItem={({ item }) => (
+                <View style={styles.cartItem}>
+                  <View style={styles.cartItemInfo}>
+                    <Text style={styles.cartItemTitle}>{item.modelo}</Text>
+                    <Text style={styles.cartItemSubtitle}>{item.marca} • Tam: {item.tamanho}</Text>
+                    <Text style={styles.cartItemPrice}>R$ {item.preco.toFixed(2)}</Text>
+                  </View>
+                  <View style={styles.cartControls}>
+                    <Pressable onPress={() => updateQuantity(item.id, item.quantidade - 1)} style={styles.qtyButton}>
+                      <Ionicons name="remove" size={16} color="#fff" />
+                    </Pressable>
+                    <Text style={styles.qtyText}>{item.quantidade}</Text>
+                    <Pressable onPress={() => updateQuantity(item.id, item.quantidade + 1)} style={styles.qtyButton}>
+                      <Ionicons name="add" size={16} color="#fff" />
+                    </Pressable>
+                  </View>
+                  <Pressable onPress={() => removeFromCart(item.id)} style={{marginLeft: 10}}>
+                    <Ionicons name="trash-outline" size={20} color="#EF4444" />
                   </Pressable>
                 </View>
+              )}
+            />
+
+            <View style={styles.cartFooter}>
+              <View style={styles.totalRow}>
+                <Text style={styles.totalLabel}>Total:</Text>
+                <Text style={styles.totalAmount}>R$ {cartTotal.toFixed(2)}</Text>
               </View>
+              <DarkButton 
+                title="Finalizar Pedido" 
+                onPress={handleCheckout} 
+                loading={isCheckingOut}
+                disabled={cart.length === 0}
+                variant="success"
+                style={{marginTop: 10}}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* MODAL ADD/EDIT PRODUCT */}
+      <Modal visible={isAddOrEditModalVisible} animationType="slide">
+        <View style={styles.modalBackground}>
+          <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>{currentProduct ? 'Editar' : 'Novo'} Sneaker</Text>
+              <Pressable onPress={() => setIsAddOrEditModalVisible(false)}>
+                <Ionicons name="close" size={24} color="#fff" />
+              </Pressable>
+            </View>
+            <ScrollView contentContainerStyle={{padding: 20}}>
+              <SneakerForm formState={formState} onFormChange={handleFormChange} />
+              <DarkButton 
+                title={currentProduct ? 'Salvar Alterações' : 'Cadastrar Produto'} 
+                onPress={handleAddOrUpdateProduct} 
+                loading={isSaving}
+                icon="save-outline"
+                style={{marginTop: 20}}
+              />
             </ScrollView>
           </KeyboardAvoidingView>
         </View>
       </Modal>
 
-      {/* MODAL EXCLUIR */}
-      <Modal 
-        visible={isDeleteModalVisible} 
-        onRequestClose={() => setIsDeleteModalVisible(false)} 
-        transparent={true}
-        animationType="fade"
-      >
-        <View style={styles.deleteModalContainer}>
+      {/* MODAL DELETE */}
+      <Modal visible={isDeleteModalVisible} transparent animationType="fade">
+        <View style={styles.deleteModalOverlay}>
           <View style={styles.deleteModalContent}>
-            <View style={styles.deleteModalIcon}>
-              <Ionicons name="alert-circle" size={32} color="#EF4444" />
-            </View>
-            
-            <Text style={styles.deleteModalTitle}>Remover Modelo</Text>
-            
-            <Text style={styles.deleteModalText}>
-              Tem certeza que deseja excluir o modelo <Text style={styles.deleteModalHighlight}>"{currentPeixe?.nomePopular}"</Text>?
-            </Text>
-            
-            <View style={styles.passwordInputContainer}>
-              <Ionicons name="lock-closed-outline" size={20} color="#64748B" style={styles.inputIcon} />
-              <TextInput 
-                style={styles.passwordInput}
-                placeholder="Senha Administrativa"
-                secureTextEntry
-                value={passwordInput}
-                onChangeText={setPasswordInput}
-                placeholderTextColor="#64748B"
+            <Text style={styles.deleteTitle}>Confirmar Exclusão</Text>
+            <DarkInput 
+              label="Senha Admin"
+              value={passwordInput}
+              onChangeText={setPasswordInput}
+              secureTextEntry
+              placeholder="Senha"
+            />
+            <View style={styles.deleteActions}>
+              <DarkButton 
+                title="Cancelar" 
+                onPress={() => setIsDeleteModalVisible(false)} 
+                variant="secondary"
+                style={{flex: 1}}
               />
-            </View>
-
-            <View style={styles.deleteModalButtons}>
-              <Pressable 
-                style={({ pressed }) => [styles.cancelDeleteButton, pressed && styles.pressed]} 
-                onPress={() => {
-                  setIsDeleteModalVisible(false);
-                  setPasswordInput('');
-                }}
-              >
-                <Text style={styles.cancelDeleteButtonText}>Cancelar</Text>
-              </Pressable>
-              
-              <Pressable 
-                style={({ pressed }) => [styles.confirmDeleteButton, pressed && styles.pressed]} 
-                onPress={handleDeletePeixe}
-              >
-                <Text style={styles.confirmDeleteButtonText}>Confirmar</Text>
-              </Pressable>
+              <DarkButton 
+                title="Excluir" 
+                onPress={handleDeleteProduct} 
+                variant="danger"
+                style={{flex: 1}}
+              />
             </View>
           </View>
         </View>
       </Modal>
+
     </ImageBackground>
   );
 }
 
 const styles = StyleSheet.create({
-  background: { 
-    flex: 1,
-    backgroundColor: '#0A0F1E', 
-  },
-  overlay: { 
-    ...StyleSheet.absoluteFillObject, 
-    backgroundColor: 'rgba(10, 15, 30, 0.92)' 
-  },
+  background: { flex: 1, backgroundColor: '#0A0F1E' },
+  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(10, 15, 30, 0.92)' },
   container: { flex: 1 },
+  listContainer: { padding: 20, paddingBottom: 80 },
   
-  // Header
   header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingTop: (Platform.OS === 'android' ? StatusBar.currentHeight ?? 0 : 40) + 10,
-    paddingBottom: 20,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255,255,255,0.05)',
-    backgroundColor: '#0A0F1E',
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+    paddingHorizontal: 20, paddingTop: (Platform.OS === 'android' ? 40 : 40) + 10,
+    paddingBottom: 20, backgroundColor: '#0A0F1E', borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.05)',
   },
-  title: {
-    fontSize: 24,
-    fontWeight: '900',
-    color: '#fff',
-    letterSpacing: 0.5,
-  },
-  subtitle: {
-    fontSize: 14,
-    color: '#94A3B8',
-    marginTop: 2,
-    fontWeight: '500',
-  },
-  addButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: '#0EA5E9',
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: "#0EA5E9",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-  },
-
-  // List
-  listContainer: {
-    padding: 20,
-    paddingBottom: 40,
-  },
-  peixeCard: {
-    backgroundColor: '#1E293B',
-    borderRadius: 16,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
-    overflow: 'hidden',
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 16,
-  },
-  cardIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 16,
-    backgroundColor: '#0EA5E9',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-  },
-  cardTitleContainer: {
-    flex: 1,
-  },
-  cardTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#fff',
-    marginBottom: 2,
-  },
-  cardSubtitle: {
-    fontSize: 13,
-    color: '#94A3B8',
-    fontWeight: '500',
-  },
-  brandBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-  },
-  brandBadgeText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#E2E8F0',
-    textTransform: 'uppercase',
-  },
-  cardDivider: {
-    height: 1,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-  },
-  cardDetails: {
-    padding: 16,
-    paddingTop: 12,
-  },
-  detailRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 12,
-  },
-  detailItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  detailLabel: {
-    fontSize: 12,
-    color: '#94A3B8',
-    fontWeight: '600',
-    textTransform: 'uppercase',
-  },
-  detailValue: {
-    fontSize: 14,
-    color: '#fff',
-    fontWeight: '700',
-  },
-  observacoesContainer: {
-    backgroundColor: 'rgba(255,255,255,0.03)',
-    padding: 10,
-    borderRadius: 8,
-    marginTop: 4,
-  },
-  observacoesLabel: {
-    fontSize: 10,
-    color: '#64748B',
-    fontWeight: '700',
-    marginBottom: 4,
-    letterSpacing: 0.5,
-  },
-  observacoesText: {
-    fontSize: 13,
-    color: '#CBD5E1',
-    lineHeight: 18,
-  },
-  cardActions: {
-    flexDirection: 'row',
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.05)',
-  },
-  editButton: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 14,
-    gap: 6,
-  },
-  editButtonText: {
-    color: '#F59E0B',
-    fontWeight: '600',
-    fontSize: 13,
-  },
-  actionDivider: {
-    width: 1,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-  },
-  deleteButton: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 14,
-    gap: 6,
-  },
-  actionButtonText: { // Legacy support
-    color: '#fff',
-    fontWeight: '700',
-    fontSize: 15,
-  },
-  deleteButtonText: {
-    color: '#EF4444',
-    fontWeight: '600',
-    fontSize: 13,
-  },
-
-  // Empty State
-  emptyState: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 80,
-    paddingHorizontal: 40,
-  },
-  emptyIconContainer: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-  emptyTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: '#fff',
-    marginBottom: 8,
-  },
-  emptyText: {
-    fontSize: 14,
-    color: '#94A3B8',
-    textAlign: 'center',
-    lineHeight: 22,
-    marginBottom: 24,
-  },
-  emptyButton: {
-    backgroundColor: 'rgba(14, 165, 233, 0.15)',
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(14, 165, 233, 0.3)',
-  },
-  emptyButtonText: {
-    color: '#0EA5E9',
-    fontWeight: '700',
-    fontSize: 14,
-  },
+  headerActions: { flexDirection: 'row', gap: 12 },
+  title: { fontSize: 24, fontWeight: '900', color: '#fff', letterSpacing: 0.5 },
+  subtitle: { fontSize: 14, color: '#94A3B8' },
   
-  // MODAL STYLES
-  modalBackground: {
-    flex: 1,
-    backgroundColor: '#0F172A',
-  },
-  modalContainer: {
-    flex: 1,
-  },
-  modalScrollContent: {
-    paddingBottom: 40,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    paddingHorizontal: 20,
-    paddingTop: (Platform.OS === 'android' ? StatusBar.currentHeight ?? 0 : 40) + 20,
-    paddingBottom: 20,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255,255,255,0.05)',
-  },
-  modalTitle: {
-    fontSize: 24,
-    fontWeight: '800',
-    color: '#fff',
-    marginBottom: 4,
-  },
-  modalSubtitle: {
-    fontSize: 14,
-    color: '#94A3B8',
-  },
-  closeButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  modalCard: {
-    backgroundColor: '#1E293B',
-    marginHorizontal: 16,
-    marginTop: 20,
-    padding: 20,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
-  },
-  formContainer: {
-    gap: 20,
-  },
-  inputWrapper: {
-    gap: 8,
-  },
-  inputLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#94A3B8',
-    marginLeft: 4,
-  },
-  conditionsRow: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  inputWithIcon: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#0F172A',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#334155',
-    paddingHorizontal: 12,
-  },
-  inputIcon: {
-    marginRight: 8,
-  },
-  input: {
-    flex: 1,
-    paddingVertical: 14,
-    fontSize: 15,
-    color: '#fff',
-  },
-  textArea: {
-    minHeight: 80,
-    paddingTop: 14,
-    paddingBottom: 14,
-  },
-  modalButtons: {
-    flexDirection: 'row',
-    gap: 12,
-    marginTop: 24,
-  },
-  cancelButton: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#334155',
-    paddingVertical: 16,
-    borderRadius: 12,
-  },
-  cancelButtonText: {
-    color: '#E2E8F0',
-    fontWeight: '700',
-    fontSize: 15,
-  },
-  saveButton: {
-    flex: 2,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#0EA5E9',
-    paddingVertical: 16,
-    borderRadius: 12,
-    gap: 8,
-  },
-  saveButtonText: {
-    color: '#fff',
-    fontWeight: '700',
-    fontSize: 15,
-  },
+  iconButton: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.1)', justifyContent: 'center', alignItems: 'center' },
+  cartHeaderButton: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#F59E0B', justifyContent: 'center', alignItems: 'center' },
+  badge: { position: 'absolute', top: -5, right: -5, backgroundColor: '#EF4444', borderRadius: 10, width: 20, height: 20, justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: '#0A0F1E' },
+  badgeText: { color: '#fff', fontSize: 10, fontWeight: 'bold' },
+
+  // Cards
+  peixeCard: { backgroundColor: '#1E293B', borderRadius: 16, marginBottom: 16, borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
+  cardHeader: { flexDirection: 'row', padding: 16, alignItems: 'center' },
+  cardIcon: { width: 48, height: 48, borderRadius: 16, backgroundColor: '#0EA5E9', justifyContent: 'center', alignItems: 'center', marginRight: 12 },
+  cardTitleContainer: { flex: 1 },
+  cardBrand: { fontSize: 10, color: '#94A3B8', fontWeight: '700', textTransform: 'uppercase' },
+  cardTitle: { fontSize: 16, fontWeight: '700', color: '#fff' },
+  cardSubtitle: { fontSize: 13, color: '#CBD5E1' },
+  cartButton: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#F59E0B', justifyContent: 'center', alignItems: 'center' },
   
-  // DELETE MODAL
-  deleteModalContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: 'rgba(0,0,0,0.8)',
-    padding: 20,
-  },
-  deleteModalContent: {
-    backgroundColor: '#1E293B',
-    borderRadius: 20,
-    padding: 24,
-    width: '100%',
-    maxWidth: 400,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-  },
-  deleteModalIcon: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: 'rgba(239, 68, 68, 0.15)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  deleteModalTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: '#fff',
-    marginBottom: 8,
-    textAlign: 'center',
-  },
-  deleteModalText: {
-    fontSize: 14,
-    color: '#94A3B8',
-    textAlign: 'center',
-    marginBottom: 20,
-    lineHeight: 20,
-  },
-  deleteModalHighlight: {
-    fontWeight: '700',
-    color: '#F59E0B',
-  },
-  passwordInputContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    width: '100%',
-    marginBottom: 24,
-    backgroundColor: '#0F172A',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#334155',
-    paddingHorizontal: 12,
-  },
-  passwordInput: {
-    flex: 1,
-    paddingVertical: 12,
-    fontSize: 14,
-    color: '#fff',
-  },
-  deleteModalButtons: {
-    flexDirection: 'row',
-    gap: 12,
-    width: '100%',
-  },
-  cancelDeleteButton: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#334155',
-    paddingVertical: 14,
-    borderRadius: 12,
-  },
-  cancelDeleteButtonText: {
-    color: '#E2E8F0',
-    fontWeight: '700',
-    fontSize: 14,
-  },
-  confirmDeleteButton: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#EF4444',
-    paddingVertical: 14,
-    borderRadius: 12,
-    gap: 8,
-  },
-  confirmDeleteButtonText: {
-    color: '#fff',
-    fontWeight: '700',
-    fontSize: 14,
-  },
-  pressed: {
-    opacity: 0.7,
-    transform: [{ scale: 0.98 }],
-  },
+  cardDivider: { height: 1, backgroundColor: 'rgba(255,255,255,0.05)' },
+  cardDetails: { padding: 16, paddingTop: 12 },
+  detailRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  detailItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  detailLabel: { fontSize: 12, color: '#94A3B8' },
+  detailValue: { fontSize: 14, color: '#fff', fontWeight: '700' },
+  observacoesContainer: { marginTop: 12, backgroundColor: 'rgba(0,0,0,0.2)', padding: 8, borderRadius: 8 },
+  observacoesLabel: { fontSize: 10, color: '#64748B', fontWeight: 'bold' },
+  observacoesText: { fontSize: 12, color: '#CBD5E1' },
+
+  cardActions: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.05)' },
+  editButton: { flex: 1, padding: 12, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 5 },
+  deleteButton: { flex: 1, padding: 12, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 5 },
+  editButtonText: { color: '#F59E0B', fontWeight: '600', fontSize: 13 },
+  deleteButtonText: { color: '#EF4444', fontWeight: '600', fontSize: 13 },
+  actionDivider: { width: 1, backgroundColor: 'rgba(255,255,255,0.05)' },
+
+  // Modal Cart
+  cartModalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.8)', justifyContent: 'flex-end' },
+  cartModalContent: { backgroundColor: '#1E293B', borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: '80%' },
+  cartHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 20, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.1)' },
+  cartTitle: { fontSize: 20, fontWeight: 'bold', color: '#fff' },
+  cartItem: { flexDirection: 'row', alignItems: 'center', marginBottom: 16, backgroundColor: 'rgba(255,255,255,0.03)', padding: 12, borderRadius: 12 },
+  cartItemInfo: { flex: 1 },
+  cartItemTitle: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
+  cartItemSubtitle: { color: '#94A3B8', fontSize: 12 },
+  cartItemPrice: { color: '#10B981', fontWeight: 'bold', marginTop: 4 },
+  cartControls: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: 'rgba(0,0,0,0.2)', borderRadius: 8, padding: 4 },
+  qtyButton: { width: 24, height: 24, justifyContent: 'center', alignItems: 'center', backgroundColor: '#334155', borderRadius: 4 },
+  qtyText: { color: '#fff', fontWeight: 'bold' },
+  cartFooter: { padding: 20, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.1)', backgroundColor: '#0F172A' },
+  totalRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 16 },
+  totalLabel: { color: '#94A3B8', fontSize: 16 },
+  totalAmount: { color: '#fff', fontSize: 20, fontWeight: 'bold' },
+  emptyCartText: { color: '#94A3B8', textAlign: 'center', marginTop: 40 },
+
+  // Modal Forms & Delete
+  modalBackground: { flex: 1, backgroundColor: '#0F172A' },
+  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', padding: 20, alignItems: 'center', paddingTop: 50 },
+  modalTitle: { fontSize: 20, fontWeight: 'bold', color: '#fff' },
+  closeButton: { padding: 5 },
+  formContainer: { gap: 0 },
+  conditionsRow: { flexDirection: 'row', gap: 12 },
+  rowInputs: { flexDirection: 'row', gap: 12 },
+  
+  deleteModalOverlay: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.8)', padding: 20 },
+  deleteModalContent: { width: '85%', backgroundColor: '#1E293B', padding: 20, borderRadius: 16, alignItems: 'center' },
+  deleteTitle: { fontSize: 18, fontWeight: 'bold', color: '#fff', marginBottom: 16 },
+  deleteActions: { flexDirection: 'row', gap: 12, width: '100%', marginTop: 10 },
+
+  emptyState: { flex: 1, justifyContent: 'center', alignItems: 'center', marginTop: 60 },
+  emptyText: { color: '#64748B', marginTop: 8 },
+  pressed: { opacity: 0.7 },
 });

@@ -1,9 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useNavigation } from "@react-navigation/native";
 import { StackNavigationProp } from "@react-navigation/stack";
-import React, { Component } from "react";
+import { limitToLast, onValue, query, ref } from 'firebase/database';
+import { useEffect, useRef, useState } from "react";
 import {
   Animated,
-  Dimensions,
   ImageBackground,
   Pressable,
   ScrollView,
@@ -12,198 +13,228 @@ import {
   Text,
   View,
 } from "react-native";
-import { RootStackParamList } from "../../app/(tabs)";
-
-const { width, height } = Dimensions.get("window");
+import { Lote, RootStackParamList } from "../../app/(tabs)";
+import { DarkButton } from "../components/common/DarkUI";
+import { useCart } from "../context/CartContext";
+import { auth, database } from "../services/connectionFirebase";
 
 type NavigationProps = StackNavigationProp<RootStackParamList, "Home">;
-interface Props {
-  navigation: NavigationProps;
-}
 
-interface State {}
+// Tipo simplificado para o Drop em Destaque
+type FeaturedDrop = {
+  nomeLote: string;
+  modelo: string;
+  marca: string;
+  quantidade: number;
+};
 
-export default class HomeScreen extends Component<Props, State> {
-  
-  // Animações (Preservadas da lógica original)
-  fadeAnim = new Animated.Value(0);
-  slideAnim = new Animated.Value(30);
-  scaleAnim = new Animated.Value(0.9);
+export default function HomeScreen() {
+  const navigation = useNavigation<NavigationProps>();
+  const { cartCount } = useCart();
+  const user = auth.currentUser;
 
-  componentDidMount() {
+  // Estado do Drop em Destaque
+  const [featuredDrop, setFeaturedDrop] = useState<FeaturedDrop | null>(null);
+
+  // Animações
+  const fadeAnim = useRef(new Animated.Value(0)).current;
+  const slideAnim = useRef(new Animated.Value(30)).current;
+  const scaleAnim = useRef(new Animated.Value(0.95)).current;
+
+  useEffect(() => {
+    // Animação de Entrada
     Animated.parallel([
-      Animated.timing(this.fadeAnim, {
-        toValue: 1,
-        duration: 800,
-        useNativeDriver: true,
-      }),
-      Animated.spring(this.slideAnim, {
-        toValue: 0,
-        tension: 50,
-        friction: 7,
-        useNativeDriver: true,
-      }),
-      Animated.spring(this.scaleAnim, {
-        toValue: 1,
-        tension: 50,
-        friction: 7,
-        useNativeDriver: true,
-      }),
+      Animated.timing(fadeAnim, { toValue: 1, duration: 800, useNativeDriver: true }),
+      Animated.spring(slideAnim, { toValue: 0, tension: 50, friction: 7, useNativeDriver: true }),
+      Animated.spring(scaleAnim, { toValue: 1, tension: 50, friction: 7, useNativeDriver: true }),
     ]).start();
-  }
 
-  render() {
-    const { navigation } = this.props;
-    const { fadeAnim, slideAnim, scaleAnim } = this;
+    // Buscar Drop em Destaque (Se usuário logado)
+    if (user) {
+      const lotsRef = query(ref(database, `users/${user.uid}/lots`), limitToLast(5));
+      const unsubscribe = onValue(lotsRef, (snapshot) => {
+        if (snapshot.exists()) {
+          const data = snapshot.val();
+          const lots = Object.values(data) as Lote[];
+          
+          // Pega o último drop ativo
+          const activeDrop = lots.reverse().find(l => l.status === 'ativo');
+          
+          if (activeDrop) {
+            setFeaturedDrop({
+              nomeLote: activeDrop.nomeLote,
+              modelo: activeDrop.modelo || activeDrop.especie,
+              marca: activeDrop.marca || 'Exclusive',
+              quantidade: Number(activeDrop.quantidade)
+            });
+          }
+        }
+      });
+      return () => unsubscribe();
+    }
+  }, [user]);
 
-    return (
-      <>
-        <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
-        {/* Recomenda-se trocar a imagem 'logo.jpg' por uma textura de concreto ou tênis em background */}
-        <ImageBackground 
-          source={require('../../assets/images/logo.jpg')}
-          style={styles.backgroundImage}
-          resizeMode="cover"
-          blurRadius={10} // Blur aumentado para focar no conteúdo
+  const handleMainAction = () => {
+    if (user) {
+      navigation.navigate("Dashboard"); // Vai para o Hub Principal
+    } else {
+      navigation.navigate("Login"); // Vai para login
+    }
+  };
+
+  const handleNavigation = (screen: keyof RootStackParamList) => {
+    if (user) {
+      navigation.navigate(screen as any);
+    } else {
+      navigation.navigate("Login");
+    }
+  };
+
+  return (
+    <ImageBackground 
+      source={require('../../assets/images/logo.jpg')}
+      style={styles.backgroundImage}
+      resizeMode="cover"
+      blurRadius={10}
+    >
+      <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
+      
+      <View style={styles.gradientOverlay} />
+      <View style={styles.floatingCircle1} />
+      <View style={styles.floatingCircle2} />
+      
+      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        <Animated.View 
+          style={[
+            styles.container,
+            {
+              opacity: fadeAnim,
+              transform: [{ translateY: slideAnim }, { scale: scaleAnim }],
+            }
+          ]}
         >
-          {/* Camadas de Overlay para o visual Dark Premium */}
-          <View style={styles.gradientOverlay} />
-          <View style={styles.gradientTop} />
-          
-          {/* Elementos decorativos abstratos */}
-          <View style={styles.floatingCircle1} />
-          <View style={styles.floatingCircle2} />
-          
-          <ScrollView 
-            contentContainerStyle={styles.scrollContent}
-            showsVerticalScrollIndicator={false}
-          >
-            <Animated.View 
-              style={[
-                styles.container,
-                {
-                  opacity: fadeAnim,
-                  transform: [
-                    { translateY: slideAnim },
-                    { scale: scaleAnim }
-                  ],
-                }
-              ]}
+          {/* Header */}
+          <View style={styles.headerRow}>
+            <View>
+              <Text style={styles.welcomeText}>BEM-VINDO À</Text>
+              <Text style={styles.brandTitle}>NINE<Text style={styles.brandAccent}>HALF</Text></Text>
+            </View>
+            
+            {/* Atalho Carrinho (se logado) ou Login */}
+            <Pressable 
+                style={styles.cartButton} 
+                onPress={() => user ? navigation.navigate("Peixes") : navigation.navigate("Login")}
             >
-              {/* Card Principal */}
-              <View style={styles.card}>
-                
-                {/* Logo Area */}
-                <View style={styles.logoContainer}>
-                  <View style={styles.logoGlow} />
-                  {/* Ícone representando um Tênis/Sneaker */}
-                  <Ionicons name="footsteps" size={40} color="#F59E0B" />
+              <Ionicons name={user ? "cart-outline" : "person-circle-outline"} size={28} color="#fff" />
+              {cartCount > 0 && (
+                <View style={styles.badge}>
+                  <Text style={styles.badgeText}>{cartCount}</Text>
                 </View>
-  
-                {/* Badge "Exclusive" */}
-                <View style={styles.newBadge}>
-                  <Text style={styles.newBadgeText}>EXCLUSIVE DROP</Text>
-                </View>
-  
-                {/* Título da Marca */}
-                <Text style={styles.welcomeText}>Bem-vindo à</Text>
-                <Text style={styles.title}>
-                  <Text style={styles.brand}>Nine</Text>
-                  <Text style={styles.brandAccent}> Half</Text>
+              )}
+            </Pressable>
+          </View>
+
+          {/* Hero Card */}
+          <View style={styles.card}>
+            <View style={styles.logoContainer}>
+              <View style={styles.logoGlow} />
+              <Ionicons name="footsteps" size={40} color="#F59E0B" />
+            </View>
+
+            <View style={styles.newBadge}>
+              <Text style={styles.newBadgeText}>
+                {featuredDrop ? "LATEST DROP" : "PREMIUM STORE"}
+              </Text>
+            </View>
+
+            {featuredDrop ? (
+              <>
+                <Text style={styles.subtitle}>{featuredDrop.modelo}</Text>
+                <Text style={styles.brandSub}>{featuredDrop.marca} • {featuredDrop.nomeLote}</Text>
+                <Text style={styles.description}>
+                  Disponível agora no estoque. Restam {featuredDrop.quantidade} pares. Gerencie suas vendas agora.
                 </Text>
-                <Text style={styles.brandSub}>9 ½ SNEAKER STORE</Text>
-  
-                <View style={styles.dividerContainer}>
-                  <View style={styles.dividerDot} />
-                  <View style={styles.divider} />
-                  <View style={styles.dividerDot} />
-                </View>
-  
-                {/* Descrição do Negócio */}
+              </>
+            ) : (
+              <>
                 <Text style={styles.subtitle}>Estilo que define você.</Text>
                 <Text style={styles.description}>
-                  A coleção mais exclusiva de sneakers, drops raros e acessórios de cuidado premium.
+                  A plataforma definitiva para sneakerheads. Gerencie sua coleção, vendas e autenticidade em um só lugar.
                 </Text>
-  
-                {/* Grid de Funcionalidades (Vitrine, Drops, Care, Market) */}
-                <View style={styles.features}>
-                  <View style={styles.featureRow}>
-                    {/* Card 1: Vitrine (Antigo Tanques) */}
-                    <View style={styles.featureCard}>
-                      <View style={[styles.iconContainer, styles.iconAccent]}>
-                        <Ionicons name="grid-outline" size={22} color="#F59E0B" />
-                      </View>
-                      <Text style={styles.featureTitle}>Vitrine</Text>
-                      <Text style={styles.featureDesc}>Estoque Real</Text>
-                    </View>
-  
-                    {/* Card 2: Drops (Antigo Lotes) */}
-                    <View style={styles.featureCard}>
-                      <View style={[styles.iconContainer, styles.iconPrimary]}>
-                        <Ionicons name="cube-outline" size={22} color="#0EA5E9" />
-                      </View>
-                      <Text style={styles.featureTitle}>Drops</Text>
-                      <Text style={styles.featureDesc}>Novas Coleções</Text>
-                    </View>
-                  </View>
-  
-                  <View style={styles.featureRow}>
-                    {/* Card 3: Care (Antigo Alimentação) */}
-                    <View style={styles.featureCard}>
-                      <View style={[styles.iconContainer, styles.iconPurple]}>
-                        <Ionicons name="sparkles-outline" size={22} color="#8B5CF6" />
-                      </View>
-                      <Text style={styles.featureTitle}>Care</Text>
-                      <Text style={styles.featureDesc}>Limpeza & Proteção</Text>
-                    </View>
-  
-                    {/* Card 4: Market (Antigo Relatórios) */}
-                    <View style={styles.featureCard}>
-                      <View style={[styles.iconContainer, styles.iconGreen]}>
-                        <Ionicons name="trending-up-outline" size={22} color="#10B981" />
-                      </View>
-                      <Text style={styles.featureTitle}>Market</Text>
-                      <Text style={styles.featureDesc}>Análise de Valor</Text>
-                    </View>
-                  </View>
+              </>
+            )}
+
+            <DarkButton 
+                title={user ? "Acessar Hub" : "Entrar no Sistema"}
+                onPress={handleMainAction}
+                icon="arrow-forward"
+                style={{width: '100%', marginTop: 10}}
+            />
+          </View>
+
+          {/* Atalhos Rápidos */}
+          <Text style={styles.sectionTitle}>NAVEGAÇÃO RÁPIDA</Text>
+          
+          <View style={styles.featuresGrid}>
+            <View style={styles.featureRow}>
+              <Pressable 
+                style={styles.featureCard}
+                onPress={() => handleNavigation("Tanques")}
+              >
+                <View style={[styles.iconContainer, styles.iconAccent]}>
+                  <Ionicons name="grid-outline" size={22} color="#F59E0B" />
                 </View>
-  
-                {/* Botão de Ação (Login) */}
-                <Pressable
-                  android_ripple={{ color: "rgba(255,255,255,0.1)" }}
-                  style={({ pressed }) => [
-                    styles.pressable, 
-                    pressed && styles.pressed
-                  ]}
-                  onPress={() => navigation.navigate("Login")} 
-                >
-                  <View style={styles.button}>
-                    <View style={styles.buttonGradient} />
-                    <Text style={styles.buttonText}>Acessar Loja</Text>
-                    <Ionicons name="arrow-forward" size={20} color="#fff" />
-                  </View>
-                </Pressable>
-  
-                {/* Footer do Card */}
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoText}>✓ Autenticidade</Text>
-                  <View style={styles.infoDivider} />
-                  <Text style={styles.infoText}>✓ Envio Rápido</Text>
+                <Text style={styles.featureTitle}>Vitrine</Text>
+                <Text style={styles.featureDesc}>Estoque</Text>
+              </Pressable>
+
+              <Pressable 
+                style={styles.featureCard}
+                onPress={() => handleNavigation("Lotes")}
+              >
+                <View style={[styles.iconContainer, styles.iconPrimary]}>
+                  <Ionicons name="cube-outline" size={22} color="#0EA5E9" />
                 </View>
-              </View>
-  
-              {/* Footer da Tela */}
-              <View style={styles.footer}>
-                <Text style={styles.footerText}>
-                  👟 Pisando fofo desde 2025
-                </Text>
-              </View>
-            </Animated.View>
-          </ScrollView>
-        </ImageBackground>
-      </>
-    );
-  }
+                <Text style={styles.featureTitle}>Drops</Text>
+                <Text style={styles.featureDesc}>Lotes</Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.featureRow}>
+              <Pressable 
+                style={styles.featureCard}
+                onPress={() => handleNavigation("Alimentacao")}
+              >
+                <View style={[styles.iconContainer, styles.iconPurple]}>
+                  <Ionicons name="sparkles-outline" size={22} color="#8B5CF6" />
+                </View>
+                <Text style={styles.featureTitle}>Care</Text>
+                <Text style={styles.featureDesc}>Serviços</Text>
+              </Pressable>
+
+              <Pressable 
+                style={styles.featureCard}
+                onPress={() => handleNavigation("Biometria")}
+              >
+                <View style={[styles.iconContainer, styles.iconGreen]}>
+                  <Ionicons name="scan-outline" size={22} color="#10B981" />
+                </View>
+                <Text style={styles.featureTitle}>Legit Check</Text>
+                <Text style={styles.featureDesc}>Qualidade</Text>
+              </Pressable>
+            </View>
+          </View>
+
+          {/* Footer */}
+          <View style={styles.footer}>
+            <Text style={styles.footerText}>
+              👟 Nine Half • Exclusive Sneaker Store
+            </Text>
+          </View>
+        </Animated.View>
+      </ScrollView>
+    </ImageBackground>
+  );
 }
 
 const styles = StyleSheet.create({
@@ -211,19 +242,19 @@ const styles = StyleSheet.create({
     flex: 1,
     width: '100%',
     height: '100%',
-    backgroundColor: '#050505', // Fallback color
+    backgroundColor: '#050505',
   },
   gradientOverlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(10, 15, 30, 0.92)", // Dark mode overlay pesado
+    backgroundColor: "rgba(10, 15, 30, 0.92)",
   },
   gradientTop: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
-    height: height * 0.4,
-    backgroundColor: "rgba(245, 158, 11, 0.05)", // Toque sutil de laranja no topo
+    height: 300,
+    backgroundColor: "rgba(245, 158, 11, 0.05)",
   },
   floatingCircle1: {
     position: 'absolute',
@@ -249,21 +280,67 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
-    justifyContent: 'center',
-    paddingVertical: 20,
+    paddingBottom: 40,
   },
   container: {
-    alignItems: "center",
-    paddingHorizontal: 16,
+    flex: 1,
+    paddingHorizontal: 20,
     paddingTop: (StatusBar.currentHeight || 20) + 10,
   },
+  
+  // HEADER
+  headerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 30,
+    marginTop: 10,
+  },
+  welcomeText: {
+    fontSize: 12,
+    color: "#94A3B8",
+    fontWeight: "600",
+    letterSpacing: 1.5,
+    marginBottom: 2,
+  },
+  brandTitle: {
+    fontSize: 24,
+    fontWeight: "900",
+    color: '#fff',
+    letterSpacing: 1,
+  },
+  brandAccent: {
+    color: "#F59E0B",
+  },
+  cartButton: {
+    padding: 8,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 12,
+  },
+  badge: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    backgroundColor: '#EF4444',
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#0A0F1E'
+  },
+  badgeText: {
+    color: '#fff',
+    fontSize: 9,
+    fontWeight: 'bold'
+  },
+
   card: {
-    width: width * 0.92,
-    maxWidth: 420,
+    width: '100%',
     padding: 24,
-    paddingTop: 32,
     borderRadius: 30,
-    backgroundColor: "#151B2C", // Card escuro
+    backgroundColor: "#151B2C",
     alignItems: "center",
     elevation: 15,
     shadowColor: "#000",
@@ -272,6 +349,7 @@ const styles = StyleSheet.create({
     shadowRadius: 20,
     borderWidth: 1,
     borderColor: "rgba(255, 255, 255, 0.08)",
+    marginBottom: 30,
   },
   logoContainer: {
     width: 80,
@@ -282,12 +360,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginBottom: 20,
     borderWidth: 1,
-    borderColor: "rgba(245, 158, 11, 0.3)", // Borda laranja suave
-    elevation: 10,
+    borderColor: "rgba(245, 158, 11, 0.3)",
     shadowColor: "#F59E0B",
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.2,
     shadowRadius: 10,
+    elevation: 10,
   },
   logoGlow: {
     position: 'absolute',
@@ -314,71 +392,39 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     letterSpacing: 0.8,
   },
-  welcomeText: {
-    fontSize: 12,
-    color: "#94A3B8",
-    fontWeight: "600",
-    marginBottom: 4,
-    textTransform: 'uppercase',
-    letterSpacing: 1.5,
-  },
-  title: {
-    fontSize: 36,
-    fontWeight: "900",
-    textAlign: "center",
-    lineHeight: 40,
-  },
-  brand: {
-    color: "#FFFFFF",
-    letterSpacing: -1,
-  },
-  brandAccent: {
-    color: "#F59E0B", // Laranja destaque
-    letterSpacing: -1,
-  },
-  brandSub: {
-    fontSize: 10,
-    color: "#64748B",
-    fontWeight: "bold",
-    letterSpacing: 3,
-    marginTop: 2,
-    marginBottom: 6,
-  },
-  dividerContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginVertical: 16,
-  },
-  divider: {
-    height: 2,
-    width: 40,
-    borderRadius: 1,
-    backgroundColor: "#1E293B",
-    marginHorizontal: 8,
-  },
-  dividerDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: "#334155",
-  },
   subtitle: {
-    fontSize: 18,
+    fontSize: 22,
     fontWeight: "700",
     color: "#E2E8F0",
-    marginBottom: 8,
+    marginBottom: 4,
     textAlign: "center",
-    letterSpacing: 0.2,
+  },
+  brandSub: {
+    fontSize: 12,
+    color: "#64748B",
+    fontWeight: "700",
+    textTransform: "uppercase",
+    letterSpacing: 1,
+    marginBottom: 12,
   },
   description: {
-    fontSize: 13,
+    fontSize: 14,
     color: "#94A3B8",
     textAlign: "center",
-    lineHeight: 20,
+    lineHeight: 22,
     marginBottom: 24,
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
   },
-  features: {
+
+  sectionTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#94A3B8',
+    marginBottom: 16,
+    marginLeft: 4,
+    letterSpacing: 1,
+  },
+  featuresGrid: {
     width: "100%",
     marginBottom: 24,
   },
@@ -390,111 +436,46 @@ const styles = StyleSheet.create({
   },
   featureCard: {
     flex: 1,
-    backgroundColor: "rgba(30, 41, 59, 0.5)", // Fundo translúcido escuro
+    backgroundColor: "rgba(30, 41, 59, 0.5)",
     borderRadius: 16,
-    padding: 14,
+    padding: 16,
     alignItems: "center",
     borderWidth: 1,
     borderColor: "rgba(255, 255, 255, 0.05)",
   },
   iconContainer: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     justifyContent: "center",
     alignItems: "center",
     marginBottom: 10,
   },
-  iconAccent: {
-    backgroundColor: "rgba(245, 158, 11, 0.15)", // Laranja
-  },
-  iconPrimary: {
-    backgroundColor: "rgba(14, 165, 233, 0.15)", // Azul
-  },
-  iconPurple: {
-    backgroundColor: "rgba(139, 92, 246, 0.15)", // Roxo
-  },
-  iconGreen: {
-    backgroundColor: "rgba(16, 185, 129, 0.15)", // Verde
-  },
+  iconAccent: { backgroundColor: "rgba(245, 158, 11, 0.15)" },
+  iconPrimary: { backgroundColor: "rgba(14, 165, 233, 0.15)" },
+  iconPurple: { backgroundColor: "rgba(139, 92, 246, 0.15)" },
+  iconGreen: { backgroundColor: "rgba(16, 185, 129, 0.15)" },
+  
   featureTitle: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: "700",
     color: "#F1F5F9",
     marginBottom: 2,
-    textAlign: "center",
   },
   featureDesc: {
-    fontSize: 10,
-    color: "#64748B",
-    textAlign: "center",
-  },
-  pressable: {
-    borderRadius: 16,
-    overflow: "hidden",
-    width: "100%",
-  },
-  pressed: {
-    opacity: 0.9,
-    transform: [{ scale: 0.98 }],
-  },
-  button: {
-    backgroundColor: "#F59E0B", // Botão principal em Laranja
-    paddingVertical: 16,
-    paddingHorizontal: 20,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    flexDirection: "row",
-    gap: 8,
-    shadowColor: "#F59E0B",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    elevation: 8,
-  },
-  buttonGradient: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: '40%',
-    backgroundColor: "rgba(255, 255, 255, 0.15)",
-  },
-  buttonText: {
-    color: "#FFFFFF",
-    fontSize: 16,
-    fontWeight: "800",
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
-  },
-  infoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 18,
-    gap: 12,
-  },
-  infoText: {
     fontSize: 11,
     color: "#64748B",
-    fontWeight: "600",
   },
-  infoDivider: {
-    width: 1,
-    height: 12,
-    backgroundColor: "#334155",
-  },
+
   footer: {
     marginTop: 20,
     marginBottom: 10,
-    paddingHorizontal: 20,
     alignItems: "center",
   },
   footerText: {
     color: "#475569",
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: "500",
-    textAlign: "center",
     letterSpacing: 0.3,
   },
 });

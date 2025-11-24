@@ -1,8 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from "@react-navigation/native";
 import { StackNavigationProp } from "@react-navigation/stack";
-import { signInWithEmailAndPassword } from "firebase/auth";
-import React, { useEffect, useRef, useState } from "react";
+import { sendPasswordResetEmail, signInWithEmailAndPassword } from "firebase/auth";
+import { useEffect, useRef, useState } from "react";
 import {
   Alert,
   Animated,
@@ -14,16 +14,23 @@ import {
   StatusBar,
   StyleSheet,
   Text,
-  View,
+  Vibration,
+  View
 } from "react-native";
-import { RootStackParamList } from "../../../app/(tabs)/index";
 import { AuthButton, InputField, SwitchAuthLink } from "../../components/common/AuthUI";
 import { auth } from "../../services/connectionFirebase";
+import { RootStackParamList } from "../../types/global";
 
 type NavigationProps = StackNavigationProp<RootStackParamList, "Login">;
 
+interface FirebaseError {
+  code: string;
+  message: string;
+}
+
 export default function LoginScreen() {
   const navigation = useNavigation<NavigationProps>();
+  
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
   const [loading, setLoading] = useState(false);
@@ -33,10 +40,8 @@ export default function LoginScreen() {
     senha: false
   });
 
-  // Animações
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(30)).current;
-  const scaleAnim = useRef(new Animated.Value(0.95)).current;
 
   useEffect(() => {
     Animated.parallel([
@@ -51,39 +56,62 @@ export default function LoginScreen() {
         friction: 7,
         useNativeDriver: true,
       }),
-      Animated.spring(scaleAnim, {
-        toValue: 1,
-        tension: 50,
-        friction: 7,
-        useNativeDriver: true,
-      }),
     ]).start();
-  }, []);
+  }, [fadeAnim, slideAnim]);
 
   const validateFields = () => {
     const newErrors = {
       email: !email.trim(),
       senha: !senha.trim()
     };
-    
     setErrors(newErrors);
     return !newErrors.email && !newErrors.senha;
   };
 
   const handleLogin = async () => {
     if (!validateFields()) {
-      Alert.alert("Atenção", "Por favor, preencha todos os campos.");
+      if (Platform.OS !== 'web') Vibration.vibrate(50);
+      Alert.alert("Atenção", "Por favor, preencha seu e-mail e senha.");
       return;
     }
     
     setLoading(true);
     try {
       await signInWithEmailAndPassword(auth, email, senha);
-      // A navegação é automática via listener no index.tsx
-    } catch (error: any) {
-      Alert.alert("Erro de Login", "Verifique seu e-mail e senha.");
+    } catch (error) {
+      const fbError = error as FirebaseError;
+      let msg = "Verifique suas credenciais e tente novamente.";
+      
+      if (fbError.code === 'auth/invalid-email') msg = "Formato de e-mail inválido.";
+      if (fbError.code === 'auth/user-not-found') msg = "Usuário não encontrado.";
+      if (fbError.code === 'auth/wrong-password') msg = "Senha incorreta.";
+      if (fbError.code === 'auth/too-many-requests') msg = "Muitas tentativas. Tente mais tarde.";
+      if (fbError.code === 'auth/invalid-credential') msg = "Credenciais inválidas.";
+      
+      Alert.alert("Falha no Acesso", msg);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    if (!email.trim()) {
+      Alert.alert("Recuperação de Senha", "Por favor, digite seu e-mail no campo acima para receber o link de redefinição.");
+      return;
+    }
+
+    try {
+      await sendPasswordResetEmail(auth, email);
+      Alert.alert(
+        "E-mail Enviado", 
+        `Um link para redefinir sua senha foi enviado para ${email}. Verifique sua caixa de entrada ou spam.`
+      );
+    } catch (error) {
+      const fbError = error as FirebaseError;
+      let msg = "Não foi possível enviar o e-mail.";
+      if (fbError.code === 'auth/user-not-found') msg = "Não existe conta cadastrada com este e-mail.";
+      if (fbError.code === 'auth/invalid-email') msg = "E-mail inválido.";
+      Alert.alert("Erro", msg);
     }
   };
 
@@ -94,7 +122,7 @@ export default function LoginScreen() {
         source={require('../../../assets/images/logo.jpg')}
         style={styles.backgroundImage}
         resizeMode="cover"
-        blurRadius={10} // Blur aumentado para destacar o card
+        blurRadius={10}
       >
         <View style={styles.gradientOverlay} />
         
@@ -112,16 +140,12 @@ export default function LoginScreen() {
                 styles.cardWrapper,
                 {
                   opacity: fadeAnim,
-                  transform: [
-                    { translateY: slideAnim },
-                    { scale: scaleAnim }
-                  ],
+                  transform: [{ translateY: slideAnim }],
                 }
               ]}
             >
               <View style={styles.card}>
                 
-                {/* Identidade Visual Nine Half */}
                 <View style={styles.logoContainer}>
                   <View style={styles.logoBg}>
                     <Ionicons name="footsteps" size={32} color="#F59E0B" />
@@ -131,32 +155,32 @@ export default function LoginScreen() {
                 <View style={styles.header}>
                   <Text style={styles.title}>Bem-vindo de volta!</Text>
                   <Text style={styles.subtitle}>
-                    Acesse sua conta <Text style={styles.brandText}>Nine Half</Text>
+                    Acesse o clube <Text style={styles.brandText}>Nine Half</Text>
                   </Text>
                 </View>
 
                 <View style={styles.form}>
-                  
                   <InputField
-                    label="E-mail *"
+                    label="E-mail de Acesso"
                     icon="mail-outline"
                     value={email}
                     onChangeText={setEmail}
                     placeholder="seu@email.com"
                     keyboardType="email-address"
                     error={errors.email}
-                    errorMessage="Por favor, insira seu e-mail"
+                    errorMessage="E-mail obrigatório"
+                    autoCapitalize="none"
                   />
 
                   <InputField
-                    label="Senha *"
+                    label="Sua Senha"
                     icon="lock-closed-outline"
                     value={senha}
                     onChangeText={setSenha}
-                    placeholder="Digite sua senha"
+                    placeholder="••••••"
                     secureTextEntry={!showPassword}
                     error={errors.senha}
-                    errorMessage="Por favor, insira sua senha"
+                    errorMessage="Senha obrigatória"
                   >
                     <Pressable onPress={() => setShowPassword(!showPassword)} style={styles.eyeButton}>
                         <Ionicons name={showPassword ? "eye-off-outline" : "eye-outline"} size={22} color="#94A3B8" />
@@ -165,23 +189,22 @@ export default function LoginScreen() {
 
                   <Pressable 
                     style={styles.forgotPassword}
-                    onPress={() => Alert.alert("Recuperar senha", "Funcionalidade em desenvolvimento")}
+                    onPress={handleForgotPassword}
+                    hitSlop={10}
                   >
                     <Text style={styles.forgotPasswordText}>Esqueceu sua senha?</Text>
                   </Pressable>
 
                   <AuthButton
-                    title="Entrar"
+                    title="Entrar no Hub"
                     onPress={handleLogin}
                     loading={loading}
                     icon="arrow-forward-outline"
-                    // Gradiente Laranja (Identidade Visual)
-                    gradientColors={['#F59E0B', '#D97706']} 
                   />
 
                   <SwitchAuthLink
-                    mainText="Não tem uma conta?"
-                    linkText="Cadastre-se"
+                    mainText="Ainda não é membro?"
+                    linkText="Criar conta"
                     onPress={() => navigation.navigate("Register")}
                   />
                 </View>
@@ -207,7 +230,7 @@ const styles = StyleSheet.create({
   },
   gradientOverlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(10, 15, 30, 0.85)", // Fundo escuro para contraste
+    backgroundColor: "rgba(10, 15, 30, 0.85)",
   },
   container: {
     flex: 1,
@@ -224,7 +247,7 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 440,
-    backgroundColor: "#FFFFFF", // Card branco para contraste com inputs padrão
+    backgroundColor: "#FFFFFF",
     borderRadius: 32,
     padding: 28,
     elevation: 20,
@@ -236,13 +259,13 @@ const styles = StyleSheet.create({
   logoContainer: {
     alignItems: "center",
     marginBottom: 24,
-    marginTop: -50, // Efeito de logo "saindo" do card
+    marginTop: -50,
   },
   logoBg: {
     width: 80,
     height: 80,
     borderRadius: 40,
-    backgroundColor: "#1E293B", // Círculo escuro
+    backgroundColor: "#1E293B",
     justifyContent: "center",
     alignItems: "center",
     borderWidth: 4,
@@ -253,16 +276,12 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.3,
     shadowRadius: 8,
   },
-  logoImage: {
-    width: 90,
-    height: 90,
-  },
   header: {
     alignItems: "center",
     marginBottom: 28,
   },
   title: {
-    fontSize: 26,
+    fontSize: 24,
     fontWeight: "800",
     color: "#0F172A",
     marginBottom: 4,
@@ -272,7 +291,7 @@ const styles = StyleSheet.create({
     color: "#64748B",
   },
   brandText: {
-    color: "#F59E0B", // Laranja
+    color: "#F59E0B",
     fontWeight: "800",
   },
   form: {
