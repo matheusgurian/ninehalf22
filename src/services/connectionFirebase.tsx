@@ -5,13 +5,8 @@ import { Platform } from "react-native";
 
 // Configurações do Firebase
 const firebaseConfig = {
-  apiKey: "AIzaSyBq4irKttBfZTh0QL6FkHAyT1wVBohKTMc",
-  authDomain: "ninehalf-febea.firebaseapp.com",
-  databaseURL: "https://ninehalf-febea-default-rtdb.firebaseio.com",
-  projectId: "ninehalf-febea",
-  storageBucket: "ninehalf-febea.firebasestorage.app",
-  messagingSenderId: "209021234569",
-  appId: "1:209021234569:web:33f69ae2441bb9ea82c558"
+ 
+
 };
 
 let app;
@@ -43,3 +38,4 @@ if (!getApps().length) {
 const database = getDatabase(app);
 
 export { auth, database };
+

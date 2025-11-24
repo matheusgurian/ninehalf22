@@ -1,8 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useNavigation } from "@react-navigation/native";
 import { onValue, push, ref, remove, set, update } from "firebase/database";
 import { memo, useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   KeyboardAvoidingView,
   ListRenderItem,
@@ -14,7 +16,6 @@ import {
   Text,
   View
 } from "react-native";
-// CORREÇÃO: Importando tipos do arquivo global
 import { DarkButton, DarkInput, DarkSelect } from "../components/common/DarkUI";
 import { auth, database } from "../services/connectionFirebase";
 import { Lote, Peixe, Tanque } from "../types/global";
@@ -253,6 +254,7 @@ const DropCard = memo(({ item, onEdit, onDelete }: {
 
 // --- TELA PRINCIPAL ---
 export default function LotesScreen() {
+  const navigation = useNavigation<any>();
   const [lotes, setLotes] = useState<SneakerDrop[]>([]);
   const [tanques, setTanques] = useState<Tanque[]>([]);
   const [produtos, setProdutos] = useState<SneakerProduct[]>([]);
@@ -287,8 +289,9 @@ export default function LotesScreen() {
   });
 
   useEffect(() => {
+    // CORREÇÃO: Se não tiver usuário, para o carregamento e mostra tela de erro
     if (!user) {
-      setLoading(false); // --- CORREÇÃO: Evita carregamento infinito se não tiver user
+      setLoading(false);
       return;
     }
     
@@ -301,6 +304,9 @@ export default function LotesScreen() {
       const data = s.val();
       const loadedLots = data ? Object.keys(data).map(k => ({ id: k, ...data[k] })) as SneakerDrop[] : [];
       setLotes(loadedLots);
+      setLoading(false);
+    }, (error) => {
+      console.error("Erro lotes:", error);
       setLoading(false);
     });
     
@@ -394,10 +400,14 @@ export default function LotesScreen() {
     } = formState;
     
     if (!nomeLote || !quantidade || !selectedTanque || !selectedProduct) {
-      return Alert.alert("Atenção", "Preencha os campos obrigatórios (*).");
+      return Alert.alert("Atenção", "Preencha os campos obrigatórios (*) incluindo Modelo e Vitrine.");
     }
     
-    if (!user) return;
+    // CORREÇÃO: Verifica login explicitamente
+    if (!user) {
+      Alert.alert("Sessão Expirada", "Faça login novamente para salvar.");
+      return;
+    }
     
     setIsSaving(true);
     const quantidadeNum = Number(quantidade);
@@ -446,8 +456,9 @@ export default function LotesScreen() {
         Alert.alert("Sucesso", "Novo Drop lançado!");
         setIsAddModalVisible(false);
       }
-    } catch (error) { 
-      Alert.alert("Erro", "Falha ao salvar o drop."); 
+    } catch (error: any) { 
+      console.error("Erro ao salvar:", error);
+      Alert.alert("Erro ao Salvar", error.message || "Verifique sua conexão."); 
     } finally {
       setIsSaving(false);
     }
@@ -476,6 +487,22 @@ export default function LotesScreen() {
       onDelete={openDeleteModal} 
     />
   );
+
+  // CORREÇÃO: Tela de erro se sessão cair
+  if (!user) {
+    return (
+      <View style={styles.loadingContainer}>
+        <Ionicons name="alert-circle-outline" size={48} color="#F59E0B" />
+        <Text style={{color: '#94A3B8', marginTop: 10, fontSize: 16}}>Sessão expirada.</Text>
+        <DarkButton 
+          title="Entrar Novamente" 
+          onPress={() => navigation.navigate('Login')} 
+          icon="log-in-outline"
+          style={{marginTop: 20}}
+        />
+      </View>
+    );
+  }
 
   if (loading) {
     return (
